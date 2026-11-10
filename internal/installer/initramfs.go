@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -18,10 +20,45 @@ import (
 // shell, modules, or image-embedded installer version is needed to erase it.
 func RecoveryInitramfs() ([]byte, error) { return RecoveryInitramfsWithBase(nil) }
 
+// RecoveryInitramfsWithFiles adds regular files at the archive root, such as
+// a display module taken from the verified image for the installer to load.
+func RecoveryInitramfsWithFiles(files map[string][]byte) ([]byte, error) {
+	payload, err := recoveryPayload()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(files))
+	for name := range files {
+		if name == "" || name == "init" || strings.ContainsAny(name, "/\x00") {
+			return nil, fmt.Errorf("invalid recovery archive file name %q", name)
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	entries := []archiveFile{{"init", syscall.S_IFREG | 0755, payload}}
+	for _, name := range names {
+		entries = append(entries, archiveFile{name, syscall.S_IFREG | 0644, files[name]})
+	}
+	return compressedArchive(entries)
+}
+
 // A verified image's native archive can supply its matching display drivers
 // and artwork. Our current installer always replaces its /init and controls
 // installation; none of the image's boot scripts run in this environment.
 func RecoveryInitramfsWithBase(base []byte) ([]byte, error) {
+	payload, err := recoveryPayload()
+	if err != nil {
+		return nil, err
+	}
+	archive, err := recoveryArchive(payload)
+	if err != nil || len(base) == 0 {
+		return archive, err
+	}
+	return appendRecoveryArchive(base, archive)
+}
+
+// recoveryPayload returns this static executable for use as PID 1.
+func recoveryPayload() ([]byte, error) {
 	path, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -40,15 +77,7 @@ func RecoveryInitramfsWithBase(base []byte) ([]byte, error) {
 			return nil, fmt.Errorf("recovery requires a static installer executable")
 		}
 	}
-	payload, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	archive, err := recoveryArchive(payload)
-	if err != nil || len(base) == 0 {
-		return archive, err
-	}
-	return appendRecoveryArchive(base, archive)
+	return os.ReadFile(path)
 }
 
 func appendRecoveryArchive(base, overlay []byte) ([]byte, error) {
@@ -174,7 +203,7 @@ func initramfsInstall(display *func(string)) error {
 		if label == "Writing SD image and verifying disk readback" {
 			show("writing")
 		}
-		err := op(nil)
+		err := op(recoveryProgress(label, show))
 		if err == nil && label == "Writing SD image and verifying disk readback" {
 			show("finishing")
 		}
@@ -190,6 +219,33 @@ func initramfsInstall(display *func(string)) error {
 	show("finishing")
 	syscall.Sync()
 	return syscall.Reboot(syscall.LINUX_REBOOT_CMD_RESTART)
+}
+
+// Screens that can draw a percentage receive "reading P", "checking P" or
+// "writing P" at most once a second, and only when P changes.
+func recoveryProgress(label string, show func(string)) Progress {
+	phase := map[string]string{
+		"Rechecking staged image and configuration":     "reading",
+		"Loading complete image from userdata into RAM": "reading",
+		"Validating complete RAM image":                 "checking",
+		"Writing SD image and verifying disk readback":  "writing",
+	}[label]
+	if phase == "" {
+		return nil
+	}
+	shown := int64(-1)
+	var last time.Time
+	return func(done, total int64) {
+		if total <= 0 {
+			return
+		}
+		percent := min(max(done*100/total, 0), 100)
+		if percent == shown || (shown >= 0 && percent < 100 && time.Since(last) < time.Second) {
+			return
+		}
+		shown, last = percent, time.Now()
+		show(fmt.Sprintf("%s %d", phase, percent))
+	}
 }
 
 func waitRecoveryMMC(root string, timeout time.Duration) error {

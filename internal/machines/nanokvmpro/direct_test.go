@@ -14,7 +14,26 @@ import (
 	"github.com/onekvm/onekvm-installer/internal/installer"
 )
 
+func squashHeader() []byte {
+	header := make([]byte, 48)
+	copy(header, "hsqs")
+	binary.LittleEndian.PutUint64(header[40:], 8192)
+	return header
+}
+
+func erofsHeader() []byte {
+	header := make([]byte, 1024+128)
+	binary.LittleEndian.PutUint32(header[1024:], 0xE0F5E1E2)
+	header[1024+12] = 12
+	binary.LittleEndian.PutUint32(header[1024+36:], 2)
+	return header
+}
+
 func testImage(t *testing.T, profile string) *os.File {
+	return testImageRoot(t, profile, squashHeader())
+}
+
+func testImageRoot(t *testing.T, profile string, header []byte) *os.File {
 	t.Helper()
 	f, err := os.Create(filepath.Join(t.TempDir(), "image.img"))
 	if err != nil {
@@ -41,9 +60,6 @@ func testImage(t *testing.T, profile string) *os.File {
 			t.Fatal(err)
 		}
 	}
-	header := make([]byte, 48)
-	copy(header, "hsqs")
-	binary.LittleEndian.PutUint64(header[40:], 8192)
 	f.WriteAt(header, root)
 	hash := sha256.New()
 	if _, err = io.Copy(hash, io.NewSectionReader(f, 0, payload)); err != nil {
@@ -139,6 +155,15 @@ func TestDirectSDReadbackCorruption(t *testing.T) {
 type corruptDisk struct{ *os.File }
 
 func (f *corruptDisk) Sync() error { _, err := f.WriteAt([]byte{99}, 4096); return err }
+func TestProEROFSImages(t *testing.T) {
+	for _, profile := range []string{"pro-sd", "pro-emmc"} {
+		source := testImageRoot(t, profile, erofsHeader())
+		if _, err := installer.Verify(source.Name(), profile, 512*installer.MiB, nil); err != nil {
+			t.Fatal(profile, err)
+		}
+	}
+}
+
 func TestProEMMCImageGeometry(t *testing.T) {
 	source := testImage(t, "pro-emmc")
 	info, err := installer.Verify(source.Name(), "pro-emmc", 512*installer.MiB, nil)

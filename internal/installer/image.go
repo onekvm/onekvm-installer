@@ -212,11 +212,13 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 	buf := make([]byte, MiB)
 	var total int64
 	var header []byte
-	// Capture the SquashFS header during the same checksum scan.
+	// Capture the root image header (SquashFS or EROFS) during the same
+	// checksum scan.
 	var rootHeader []byte
 	var rootOffset int64
+	var rootBytes int
 	const proRootOffset = int64(291241984)
-	proRootHeader := make([]byte, 48)
+	proRootHeader := make([]byte, rootHeaderSize)
 	var proRootBytes int
 	prefixZero := true
 	for {
@@ -226,15 +228,15 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 				header = bytes.Clone(buf[:512])
 				rootOffset = int64(binary.LittleEndian.Uint32(header[470:474])) * 512
 			}
-			if rootOffset > 0 && total < rootOffset+48 && total+int64(n) > rootOffset {
+			if rootOffset > 0 && total < rootOffset+rootHeaderSize && total+int64(n) > rootOffset {
 				if rootHeader == nil {
-					rootHeader = make([]byte, 48)
+					rootHeader = make([]byte, rootHeaderSize)
 				}
-				start, end := max(total, rootOffset), min(total+int64(n), rootOffset+48)
-				copy(rootHeader[start-rootOffset:end-rootOffset], buf[start-total:end-total])
+				start, end := max(total, rootOffset), min(total+int64(n), rootOffset+rootHeaderSize)
+				rootBytes += copy(rootHeader[start-rootOffset:end-rootOffset], buf[start-total:end-total])
 			}
-			if total < proRootOffset+48 && total+int64(n) > proRootOffset {
-				start, end := max(total, proRootOffset), min(total+int64(n), proRootOffset+48)
+			if total < proRootOffset+rootHeaderSize && total+int64(n) > proRootOffset {
+				start, end := max(total, proRootOffset), min(total+int64(n), proRootOffset+rootHeaderSize)
 				proRootBytes += copy(proRootHeader[start-proRootOffset:end-proRootOffset], buf[start-total:end-total])
 			}
 			if total < 22806528 {
@@ -272,12 +274,12 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 		return zero, fmt.Errorf("trailer SHA-256 mismatch")
 	}
 	if info.Profile == "pro-emmc" {
-		if !prefixZero || info.PayloadSize <= proRootOffset || info.PayloadSize > proRootOffset+128*MiB || proRootBytes != 48 || string(proRootHeader[:4]) != "hsqs" {
+		used, ok := rootImageUsed(proRootHeader[:proRootBytes])
+		if !prefixZero || info.PayloadSize <= proRootOffset || info.PayloadSize > proRootOffset+128*MiB || !ok {
 			return zero, fmt.Errorf("unsupported Pro eMMC payload geometry")
 		}
-		used := binary.LittleEndian.Uint64(proRootHeader[40:])
 		if used < 4096 || used > uint64(info.PayloadSize-proRootOffset) {
-			return zero, fmt.Errorf("invalid SquashFS payload")
+			return zero, fmt.Errorf("invalid root filesystem payload")
 		}
 		info.BootStart, info.BootSectors = 306688, 262144
 	} else {
@@ -289,16 +291,38 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 			return zero, err
 		}
 		u32 := func(i int) uint32 { return binary.LittleEndian.Uint32(header[i:]) }
-		if len(rootHeader) != 48 || string(rootHeader[:4]) != "hsqs" || binary.LittleEndian.Uint64(rootHeader[40:]) < 4096 ||
-			binary.LittleEndian.Uint64(rootHeader[40:]) > uint64(u32(474))*512 {
-			return zero, fmt.Errorf("invalid SquashFS payload")
+		used, ok := rootImageUsed(rootHeader[:rootBytes])
+		if !ok || used < 4096 || used > uint64(u32(474))*512 {
+			return zero, fmt.Errorf("invalid root filesystem payload")
 		}
 	}
 	return info, nil
 }
 
+// rootHeaderSize covers the SquashFS superblock and the EROFS superblock at
+// byte 1024.
+const rootHeaderSize = 1024 + 128
+
+// rootImageUsed returns the bytes used by a SquashFS or EROFS root image from
+// its header. Images stay below 4 GiB; EROFS 48-bit block counts are rejected.
+func rootImageUsed(h []byte) (uint64, bool) {
+	if len(h) >= 48 && string(h[:4]) == "hsqs" {
+		return binary.LittleEndian.Uint64(h[40:]), true
+	}
+	if len(h) < rootHeaderSize || binary.LittleEndian.Uint32(h[1024:]) != 0xE0F5E1E2 {
+		return 0, false
+	}
+	sb := h[1024:]
+	bits := sb[12]
+	if bits < 9 || bits > 16 || binary.LittleEndian.Uint32(sb[80:])&0x80 != 0 {
+		return 0, false
+	}
+	return uint64(binary.LittleEndian.Uint32(sb[36:])) << bits, true
+}
+
 // A release carrier contains a boot filesystem sized for its files and a
-// SquashFS partition sized for its payload. Firstboot builds the final layout.
+// read-only root partition sized for its payload. Firstboot builds the final
+// layout.
 func sdGeometry(header []byte, payload int64, profile string) (int64, int64, error) {
 	if len(header) != 512 {
 		return 0, 0, fmt.Errorf("missing MBR")

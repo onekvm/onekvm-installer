@@ -59,7 +59,7 @@ func TestProSDSelectsImageTargetAndSkipsStaging(t *testing.T) {
 		t.Fatal("verified SD download did not continue to account setup")
 	}
 	m.username, m.password = "operator", "private-test-password"
-	m.network = installer.Network{Interface: "eth0", Mode: "static", Address: "10.100.99.50/24"}
+	m.network = installer.Network{Interface: "eth0", Mode: "static", Address: "192.168.1.50/24"}
 	m.deps.prepare = func(context.Context, installer.Device, string, *installer.ReleaseAsset, []byte, installer.Reporter) (installer.Request, error) {
 		t.Fatal("SD direct write must never stage")
 		return installer.Request{}, nil
@@ -112,7 +112,7 @@ func TestProSDSelectsImageTargetAndSkipsStaging(t *testing.T) {
 		t.Fatal("wrong direct completion")
 	}
 	message := m.finalMessage()
-	if !strings.Contains(message, "operator") || !strings.Contains(message, "https://10.100.99.50/") || strings.Contains(message, "private-test-password") || strings.Contains(message, "$2a$") {
+	if !strings.Contains(message, "operator") || !strings.Contains(message, "https://192.168.1.50/") || strings.Contains(message, "private-test-password") || strings.Contains(message, "$2a$") {
 		t.Fatal("wrong access summary", message)
 	}
 	m.message = "done.reboot"

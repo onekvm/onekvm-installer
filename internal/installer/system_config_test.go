@@ -24,7 +24,7 @@ func TestSnapshotSummarizesManagedInterfacesAndKeepsSystemTimezone(t *testing.T)
 	if err := os.MkdirAll(filepath.Join(root, "etc/onekvm"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	data := []byte(`{"schema_version":19,"auth":{"users":[{"username":"admin"}]},"network":{"primary_interface":"eth0","hostname":"kept-host","interfaces":[{"name":"wlan0","ipv4_mode":"dhcp"},{"name":"eth0","ipv4_mode":"static","ipv4_address":"10.100.99.107/24"}]},"system":{"timezone":""}}`)
+	data := []byte(`{"schema_version":19,"auth":{"users":[{"username":"admin"}]},"network":{"primary_interface":"eth0","hostname":"kept-host","interfaces":[{"name":"wlan0","ipv4_mode":"dhcp"},{"name":"eth0","ipv4_mode":"static","ipv4_address":"192.168.1.20/24"}]},"system":{"timezone":""}}`)
 	if err := os.WriteFile(filepath.Join(root, "etc/onekvm/config.json"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestSnapshotSummarizesManagedInterfacesAndKeepsSystemTimezone(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Access.Network.Interface != "eth0" || snapshot.Access.Network.Address != "10.100.99.107/24" || snapshot.Timezone != "Universal" {
+	if snapshot.Access.Network.Interface != "eth0" || snapshot.Access.Network.Address != "192.168.1.20/24" || snapshot.Timezone != "Universal" {
 		t.Fatal("lost current access information", snapshot.Access, snapshot.Timezone)
 	}
 }

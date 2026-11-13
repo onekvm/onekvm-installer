@@ -25,7 +25,7 @@ func TestPostInstallAccessGuidance(t *testing.T) {
 					m := newModel(context.Background(), Options{Text: tr}, defaults())
 					m.message, m.username, m.password = message, "old-username", "never-display-password"
 					m.access = installer.AccessInfo{Username: "lab-admin", Network: installer.Network{
-						Interface: "eth0", Mode: mode, Address: "10.100.99.107/24", Hostname: "lab-kvm"}}
+						Interface: "eth0", Mode: mode, Address: "192.168.1.20/24", Hostname: "lab-kvm"}}
 					text := m.finalMessage()
 					for _, want := range []string{tr.T(message), tr.T("done.access.title"), tr.T("done.access.username", "lab-admin"), tr.T("done.access.hostname", "lab-kvm")} {
 						if !strings.Contains(text, want) {
@@ -36,10 +36,10 @@ func TestPostInstallAccessGuidance(t *testing.T) {
 						t.Fatal("guidance contains secrets, an old account, or a CIDR URL", text)
 					}
 					if mode == "static" {
-						if !strings.Contains(text, "https://10.100.99.107/") || strings.Contains(text, "DHCP") {
+						if !strings.Contains(text, "https://192.168.1.20/") || strings.Contains(text, "DHCP") {
 							t.Fatal("static guidance does not show the configured URL", text)
 						}
-					} else if !strings.Contains(text, tr.T("done.access.dhcp")) || strings.Contains(text, "10.100.99.107") {
+					} else if !strings.Contains(text, tr.T("done.access.dhcp")) || strings.Contains(text, "192.168.1.20") {
 						t.Fatal("DHCP guidance promised the old IP", text)
 					}
 					m.width, m.height = 80, 24
@@ -65,12 +65,12 @@ func TestReinstallAccessGuidanceUsesPreservedWebAddress(t *testing.T) {
 		port   int
 		want   string
 	}{
-		{"http", 80, "http://10.100.99.107/"},
-		{"http", 8080, "http://10.100.99.107:8080/"},
-		{"https", 8443, "https://10.100.99.107:8443/"},
+		{"http", 80, "http://192.168.1.20/"},
+		{"http", 8080, "http://192.168.1.20:8080/"},
+		{"https", 8443, "https://192.168.1.20:8443/"},
 	} {
 		m := testModel(t)
-		m.access = installer.AccessInfo{Username: "admin", Network: installer.Network{Mode: "static", Address: "10.100.99.107/24"}, WebScheme: test.scheme, WebPort: test.port}
+		m.access = installer.AccessInfo{Username: "admin", Network: installer.Network{Mode: "static", Address: "192.168.1.20/24"}, WebScheme: test.scheme, WebPort: test.port}
 		if text := m.accessMessage(); !strings.Contains(text, test.want) {
 			t.Fatal("incorrect preserved Web address", text)
 		}

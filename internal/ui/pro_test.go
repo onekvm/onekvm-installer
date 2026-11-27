@@ -69,9 +69,9 @@ func TestProSDSelectsImageTargetAndSkipsStaging(t *testing.T) {
 		return installer.AccessInfo{}, nil
 	}
 	calls := 0
-	m.deps.direct = func(ctx context.Context, d installer.Device, source string, asset *installer.ReleaseAsset, firstboot []byte, report installer.Reporter) (installer.AccessInfo, error) {
+	m.deps.directDownloaded = func(ctx context.Context, d installer.Device, image *installer.DownloadedImage, firstboot []byte, report installer.Reporter) (installer.AccessInfo, error) {
 		calls++
-		if d.Disk != "/dev/mmcblk1" || asset != nil || source != "/run/onekvm-test/image.img" || strings.Contains(string(firstboot), "private-test-password") {
+		if d.Disk != "/dev/mmcblk1" || image.Source != "/run/onekvm-test/image.img" || strings.Contains(string(firstboot), "private-test-password") {
 			t.Fatal("incorrect direct install inputs")
 		}
 		for _, label := range []string{"op.direct_check", "op.direct_write", "op.direct_config"} {

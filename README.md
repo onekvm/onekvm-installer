@@ -52,8 +52,8 @@ The device needs Linux and these commands: `curl`, `uname`, `mktemp`, `awk`,
 2. With `--iam-pro`, review network and hardware use. Details show the client,
    destinations and number of conditional risks. Optional network opt-outs allow
    installation; disabling CPU, memory, storage or Linux blocks Next.
-3. Choose a GitHub image, an HTTP(S) URL, or a local `.img`.
-4. Check metadata, profile, storage type, and SHA-256.
+3. Choose a signed GitHub image, HTTP(S) URL, or local file (`.img`, `.img.gz`, or `.img.xz`).
+4. Check the publisher signature, SHA-256, machine profile, and storage type.
 5. On an existing OneKVM system, keep the current settings or start fresh.
    A fresh install creates the administrator and sets the time zone.
 6. Set Ethernet and Wi-Fi on separate pages.
@@ -131,6 +131,10 @@ custom certificates, are left in place.
 ./onekvm-installer solution --image /data/OneKVM.img
 ./onekvm-installer solution --image /data/OneKVM.img --json
 ```
+
+The signed image works offline with the same publisher certificates. Old unsigned images are rejected. Use a signed release for the device. For your own image, sign it at staging and point `ONEKVM_IMAGE_TRUST` to the PEM certificate bundle you prepared separately. This applies to `verify`, `install`, `prepare` and `arm`. Official builds have publisher certificates built in.
+
+The whole decoded image must fit in staging. Direct SD installation stages in RAM. Other targets need space in userdata, then enough RAM for the complete image when installer Recovery starts. For `.img.xz`, use the `xz` command on the device or decompress on another machine and select the resulting signed `.img`.
 
 `install` and `prepare` accept an image URL. The file is downloaded to a
 temporary directory and checked like a local image:

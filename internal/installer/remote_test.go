@@ -23,7 +23,7 @@ func TestValidateImageURL(t *testing.T) {
 }
 
 func TestDownloadURLVerifiesHTTPImageAndCleansUp(t *testing.T) {
-	source := fixtureImage(t)
+	source := signedFixture(t)
 	data, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)
@@ -49,12 +49,13 @@ func TestDownloadURLVerifiesHTTPImageAndCleansUp(t *testing.T) {
 	if image.Image.Profile != "nanokvm" || image.Image.BuildID != "test-build" || !strings.HasSuffix(image.Source, "/image.img") {
 		t.Fatalf("unexpected verified image: %+v, %s", image.Image, image.Source)
 	}
-	if strings.Join(operations, ",") != "op.download,op.verify" {
+	if strings.Join(operations, ",") != "op.download" {
 		t.Fatalf("unexpected operations: %v", operations)
 	}
 }
 
 func TestDownloadURLRejectsOversizedResponse(t *testing.T) {
+	testPublisher(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "1048577")
 		_, _ = w.Write(make([]byte, 1048577))

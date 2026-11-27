@@ -49,6 +49,7 @@ type services struct {
 	prepared          func(installer.Device, installer.Progress) (installer.Request, error)
 	target            func(string, installer.Device, string) (installer.Device, error)
 	direct            func(context.Context, installer.Device, string, *installer.ReleaseAsset, []byte, installer.Reporter) (installer.AccessInfo, error)
+	directDownloaded  func(context.Context, installer.Device, *installer.DownloadedImage, []byte, installer.Reporter) (installer.AccessInfo, error)
 	download          func(context.Context, installer.Device, installer.ReleaseAsset, *installer.DownloadedImage, installer.Reporter) error
 	prepareDownloaded func(context.Context, installer.Device, *installer.DownloadedImage, []byte, installer.Reporter) (installer.Request, error)
 	check             func(context.Context, installer.CheckContext) (installer.CheckResult, error)
@@ -58,7 +59,7 @@ type services struct {
 func defaults() services {
 	return services{snapshot: installer.SnapshotSystem, prepareConfig: installer.PrepareWithConfig, prepareDownloadedConfig: installer.PrepareDownloadedWithConfig, fetch: installer.FetchRelease, network: installer.CopyEthernetNetwork, mac: installer.CurrentMAC, wifi: installer.CopyWiFi, static: installer.StaticNetwork, prepare: installer.Prepare,
 		arm: installer.Arm, reboot: delayedReboot, verify: installer.VerifyContext, downloadURL: installer.DownloadURL, prepared: installer.LoadPrepared, target: installer.ProbeTarget, direct: installer.InstallDirect,
-		download: installer.DownloadImage, prepareDownloaded: installer.PrepareDownloaded, check: installer.CheckSolutions, repair: installer.PrepareRepair}
+		download: installer.DownloadImage, directDownloaded: installer.InstallDirectDownloaded, prepareDownloaded: installer.PrepareDownloaded, check: installer.CheckSolutions, repair: installer.PrepareRepair}
 }
 
 type page uint8
@@ -940,11 +941,9 @@ func (m *model) submitForm() tea.Cmd {
 		deps, d := m.deps, m.opts.Device
 		if installer.DirectInstall(d) {
 			username, password, n, source, asset := m.username, m.password, m.network, m.source, m.asset
+			downloaded := m.downloaded
 			n.MAC = m.currentMAC(n.Interface)
 			system := installer.SystemSettings{Language: m.opts.Text.Language, Timezone: m.timezone, NetworkPolicy: m.networkPolicy()}
-			if m.downloaded != nil {
-				asset = nil // Use the verified RAM file; never fetch the release again.
-			}
 			m.password = ""
 			return m.begin("direct", "op.prepare", func(ctx context.Context, report installer.Reporter) (any, error) {
 				var firstboot []byte
@@ -958,6 +957,9 @@ func (m *model) submitForm() tea.Cmd {
 					return nil, err
 				}
 				defer clear(firstboot)
+				if downloaded != nil {
+					return deps.directDownloaded(ctx, d, downloaded, firstboot, report)
+				}
 				return deps.direct(ctx, d, source, asset, firstboot, report)
 			})
 		}

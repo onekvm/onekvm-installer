@@ -5,6 +5,8 @@ export GOFLAGS := -mod=vendor
 VERSION := $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/buildinfo/version.go)
 ARCHITECTURES := riscv64 arm64
 GO ?= go
+export IMAGE_PUBLISHER_CERTS_PEM
+publisher-ldflags = -s -w -X github.com/onekvm/onekvm-installer/internal/installer.publisherTrustBase64=$$(printf '%s' "$$IMAGE_PUBLISHER_CERTS_PEM" | base64 | tr -d '\n')
 
 .PHONY: help build test check release package clean
 .DEFAULT_GOAL := help
@@ -18,7 +20,7 @@ help:
 	@echo 'make clean    Remove dist/'
 
 build:
-	$(GO) build -trimpath -ldflags='-s -w' -o dist/onekvm-installer ./cmd/onekvm-installer
+	$(GO) build -trimpath -ldflags="$(publisher-ldflags)" -o dist/onekvm-installer ./cmd/onekvm-installer
 test:
 	$(GO) test -tags=onekvm_test ./...
 	$(GO) vet -tags=onekvm_test ./...
@@ -30,7 +32,7 @@ check:
 release:
 	@set -e; for architecture in $(ARCHITECTURES); do \
 		echo "Building Linux $$architecture"; \
-		GOOS=linux GOARCH=$$architecture $(GO) build -trimpath -ldflags='-s -w' \
+		GOOS=linux GOARCH=$$architecture $(GO) build -trimpath -ldflags="$(publisher-ldflags)" \
 			-o dist/onekvm-installer-linux-$$architecture ./cmd/onekvm-installer; \
 	done
 package: release

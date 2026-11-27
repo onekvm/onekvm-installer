@@ -14,7 +14,7 @@ func WriteVerifiedRange(target io.ReadWriteSeeker, source io.Reader, info Image,
 		return fmt.Errorf("invalid image payload range")
 	}
 	fullHash := sha256.New()
-	writtenHash := sha256.New()
+	writtenHash := fullHash
 	if _, err := io.CopyN(fullHash, source, skip); err != nil {
 		return err
 	}
@@ -22,7 +22,12 @@ func WriteVerifiedRange(target io.ReadWriteSeeker, source io.Reader, info Image,
 		return err
 	}
 	size := info.PayloadSize - skip
-	n, err := CopyProgress(io.MultiWriter(target, fullHash, writtenHash), io.LimitReader(source, size), size, p)
+	writer := io.MultiWriter(target, fullHash)
+	if skip != 0 {
+		writtenHash = sha256.New()
+		writer = io.MultiWriter(target, fullHash, writtenHash)
+	}
+	n, err := CopyProgress(writer, io.LimitReader(source, size), size, p)
 	if err != nil {
 		return err
 	}

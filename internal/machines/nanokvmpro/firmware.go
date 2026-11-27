@@ -150,18 +150,14 @@ func snapshotSPLRepair(ctx context.Context, in installer.CheckContext) (splSnaps
 }
 
 func checkSDFirmware(ctx context.Context, in installer.CheckContext) error {
-	info, err := installer.VerifyContext(ctx, in.ImagePath, "pro-sd", 4*1024*installer.MiB, nil)
-	if err != nil {
-		return err
-	}
-	if info != in.Image {
-		return fmt.Errorf("selected image changed since validation")
-	}
-	f, err := os.Open(in.ImagePath)
+	f, info, err := installer.OpenImageSnapshot(ctx, in.ImagePath, "pro-sd", 4*1024*installer.MiB, nil)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if info != in.Image {
+		return fmt.Errorf("selected image changed since validation")
+	}
 	boot := io.NewSectionReader(f, info.BootStart*512, info.BootSectors*512)
 	for file, expected := range map[string][]string{
 		"uboot.bin": {

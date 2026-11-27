@@ -16,16 +16,17 @@ import (
 var trailerMagic = []byte("ONEKVM-IMG-META\x00")
 
 type Image struct {
-	NetworkPolicy bool   `json:"network_policy,omitempty"`
-	Profile       string `json:"profile"`
-	Media         string `json:"media"`
-	Machine       string `json:"machine"`
-	BuildID       string `json:"build_id"`
-	PayloadSize   int64  `json:"payload_size"`
-	PayloadSHA256 string `json:"payload_sha256"`
-	ImageSHA256   string `json:"image_sha256"`
-	BootStart     int64  `json:"boot_start"`
-	BootSectors   int64  `json:"boot_sectors"`
+	NetworkPolicy       bool   `json:"network_policy,omitempty"`
+	Profile             string `json:"profile"`
+	Media               string `json:"media"`
+	Machine             string `json:"machine"`
+	BuildID             string `json:"build_id"`
+	PayloadSize         int64  `json:"payload_size"`
+	PayloadSHA256       string `json:"payload_sha256"`
+	ImageSHA256         string `json:"image_sha256"`
+	PublisherFileSHA256 string `json:"publisher_file_sha256,omitempty"`
+	BootStart           int64  `json:"boot_start"`
+	BootSectors         int64  `json:"boot_sectors"`
 }
 
 type imageStream struct {
@@ -157,12 +158,16 @@ func Verify(path, expected string, maxBytes int64, progress Progress) (Image, er
 // VerifyContext keeps hashing interruptible while a wizard download is checked.
 func VerifyContext(ctx context.Context, path, expected string, maxBytes int64, progress Progress) (Image, error) {
 	var zero Image
-	r, err := openImage(path, progress)
+	r, err := openPublisherInput(path)
 	if err != nil {
 		return zero, err
 	}
 	defer r.Close()
-	return VerifyStream(contextReader{ctx, r}, expected, maxBytes)
+	size, err := r.Stat()
+	if err != nil {
+		return zero, err
+	}
+	return readPublisherImage(ctx, WithProgress(r, size.Size(), progress), nil, expected, maxBytes, nil)
 }
 
 type contextReader struct {
@@ -203,13 +208,21 @@ func ReadImageMetadata(path string) (Image, error) {
 }
 
 func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
+	return verifyImageStream(r, expected, maxBytes, nil)
+}
+
+func verifyImageStream(r io.Reader, expected string, maxBytes int64, trust []byte) (Image, error) {
 	var zero Image
 	if maxBytes <= 0 {
 		maxBytes = 4 * 1024 * MiB
 	}
 	h := sha256.New()
-	tail := make([]byte, 0, 512)
-	buf := make([]byte, MiB)
+	keep := 512
+	if trust != nil {
+		keep += PublisherSector
+	}
+	buffer := make([]byte, MiB+keep)
+	tailSize := 0
 	var total int64
 	var header []byte
 	// Capture the root image header (SquashFS or EROFS) during the same
@@ -222,6 +235,7 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 	var proRootBytes int
 	prefixZero := true
 	for {
+		buf := buffer[tailSize:]
 		n, readErr := io.ReadFull(r, buf)
 		if n > 0 {
 			if total == 0 && n >= 512 {
@@ -246,11 +260,11 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 			if total > maxBytes {
 				return zero, fmt.Errorf("image exceeds target capacity")
 			}
-			combined := append(tail, buf[:n]...)
-			if len(combined) > 512 {
-				h.Write(combined[:len(combined)-512])
+			combined := buffer[:tailSize+n]
+			if len(combined) > keep {
+				h.Write(combined[:len(combined)-keep])
 			}
-			tail = bytes.Clone(combined[max(0, len(combined)-512):])
+			tailSize = copy(buffer, combined[max(0, len(combined)-keep):])
 		}
 		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
 			break
@@ -258,6 +272,16 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 		if readErr != nil {
 			return zero, readErr
 		}
+	}
+	tail := buffer[:tailSize]
+	var publisher []byte
+	if trust != nil {
+		if len(tail) != keep || !bytes.Equal(tail[512:528], publisherMagic) {
+			return zero, fmt.Errorf("image publisher signature is missing; select a signed OneKVM image")
+		}
+		publisher = tail[512:]
+		tail = tail[:512]
+		total -= PublisherSector
 	}
 	info, err := parseMetadata(tail, total)
 	if err != nil {
@@ -272,6 +296,14 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 	h.Write(tail[:480])
 	if hex.EncodeToString(h.Sum(nil)) != info.ImageSHA256 {
 		return zero, fmt.Errorf("trailer SHA-256 mismatch")
+	}
+	if publisher != nil {
+		h.Write(tail[480:])
+		if err := verifyPublisher(publisher, total, h.Sum(nil), info.Profile, trust); err != nil {
+			return zero, err
+		}
+		h.Write(publisher)
+		info.PublisherFileSHA256 = hex.EncodeToString(h.Sum(nil))
 	}
 	if info.Profile == "pro-emmc" {
 		used, ok := rootImageUsed(proRootHeader[:proRootBytes])

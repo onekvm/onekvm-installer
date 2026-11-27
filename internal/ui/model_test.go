@@ -400,7 +400,7 @@ func TestProcessingShowsCompletedCurrentAndPendingSteps(t *testing.T) {
 		if err := report("op.prepare", func(installer.Progress) error { return nil }); err != nil {
 			return nil, err
 		}
-		return nil, report("Validating image metadata and SHA-256", func(p installer.Progress) error {
+		return nil, report("op.verify", func(p installer.Progress) error {
 			p(25, 100)
 			close(started)
 			<-release
@@ -411,7 +411,7 @@ func TestProcessingShowsCompletedCurrentAndPendingSteps(t *testing.T) {
 	go func() { result <- cmd() }()
 	<-started
 	view := ansi.Strip(m.View())
-	for _, want := range []string{"✓ Creating first-boot configuration", "Validating image metadata and SHA-256", "○ Extracting installer recovery kernel", "○ Saving and checking installation files", "25%"} {
+	for _, want := range []string{"✓ Creating first-boot configuration", "Verifying image publisher and integrity", "○ Extracting installer recovery kernel", "○ Saving and checking installation files", "25%"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("missing %q: %s", want, view)
 		}
@@ -420,7 +420,7 @@ func TestProcessingShowsCompletedCurrentAndPendingSteps(t *testing.T) {
 	release <- struct{}{}
 	m.Update(<-result)
 	view = ansi.Strip(m.View())
-	if !strings.Contains(view, "✗ Validating image") || strings.Contains(view, "✓ Extracting installer recovery kernel") || !errors.Is(m.err, failure) {
+	if !strings.Contains(view, "✗ Verifying image") || strings.Contains(view, "✓ Extracting installer recovery kernel") || !errors.Is(m.err, failure) {
 		t.Fatal("failed or unstarted work was marked complete", view)
 	}
 }

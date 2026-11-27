@@ -89,22 +89,33 @@ func prepare(ctx context.Context, d Device, source string, asset *ReleaseAsset, 
 	if !SameDisk(d, current) {
 		return req, fmt.Errorf("storage changed since detection")
 	}
-	limit := min(d.Bytes, 4*1024*MiB)
-	required := int64(256 * MiB)
-	if asset != nil {
-		required += asset.Size
-	} else if downloaded == nil {
-		s, err := os.Stat(source)
+	original := source
+	if downloaded == nil {
+		downloaded = &DownloadedImage{}
+		defer downloaded.Close()
+		if asset != nil {
+			err = DownloadImage(ctx, d, *asset, downloaded, report)
+		} else {
+			err = report("op.verify", func(p Progress) error {
+				input, err := openPublisherInput(source)
+				if err != nil {
+					return err
+				}
+				defer input.Close()
+				return downloaded.receive(ctx, d, input, d.Profile, -1, "", p)
+			})
+		}
 		if err != nil {
 			return req, err
 		}
-		if !s.Mode().IsRegular() {
-			return req, fmt.Errorf("local image must be a regular file")
-		}
-		required += s.Size()
+	}
+	info := downloaded.Image
+	source = downloaded.Source
+	if info.PublisherFileSHA256 == "" || info.Profile != d.Profile {
+		return req, fmt.Errorf("a trusted image for the selected target is required")
 	}
 	err = report("op.cleanup", func(Progress) error {
-		localSource := source
+		localSource := original
 		if asset != nil {
 			localSource = ""
 		}
@@ -113,34 +124,7 @@ func prepare(ctx context.Context, d Device, source string, asset *ReleaseAsset, 
 	if err != nil {
 		return req, err
 	}
-	free, err := freeBytes(d.DataMount)
-	if err != nil {
-		return req, err
-	}
-	if free < required {
-		return req, fmt.Errorf("userdata needs at least %d MiB free", required/MiB)
-	}
 	dir := StageDir(d)
-	// Only a complete request.json may arm; a retry rebuilds this directory.
-	if asset != nil {
-		source = filepath.Join(dir, "image.img")
-		err = report("Downloading full image to userdata", func(p Progress) error { return Download(ctx, *asset, source, min(free-256*MiB, limit), p) })
-		if err != nil {
-			return req, err
-		}
-	}
-	var info Image
-	err = report("Validating image metadata and SHA-256", func(p Progress) error {
-		var e error
-		info, e = VerifyContext(ctx, source, d.Profile, limit, p)
-		if e == nil && downloaded != nil && info != downloaded.Image {
-			e = fmt.Errorf("downloaded image changed since validation")
-		}
-		return e
-	})
-	if err != nil {
-		return req, err
-	}
 	if e := CheckNetworkPolicy(info, policy); e != nil {
 		return req, e
 	}
@@ -169,34 +153,16 @@ func prepare(ctx context.Context, d Device, source string, asset *ReleaseAsset, 
 			return req, fmt.Errorf("image boot partition has insufficient configuration restoration space")
 		}
 	}
-	if info.PayloadSize+512+RAMReserve > mem {
-		return req, fmt.Errorf("image needs %d MiB RAM plus %d MiB recovery reserve; device has %d MiB", (info.PayloadSize+512)/MiB, RAMReserve/MiB, mem/MiB)
+	imageBytes := info.PayloadSize + 512 + PublisherSector
+	if imageBytes+RAMReserve > mem {
+		return req, fmt.Errorf("image needs %d MiB RAM plus %d MiB recovery reserve; device has %d MiB", imageBytes/MiB, RAMReserve/MiB, mem/MiB)
 	}
 	staged := filepath.Join(dir, "image.img")
-	if downloaded != nil {
-		// The download is already on this userdata filesystem. Move the exact
-		// verified file into the request instead of downloading or copying it.
-		if err = ctx.Err(); err != nil {
-			return req, err
-		}
-		if err = downloaded.moveTo(d, info, staged); err != nil {
-			return req, err
-		}
-	} else if asset == nil {
-		err = report("op.stage", func(p Progress) error { return stageLocalImage(source, staged, info.PayloadSize+512, p) })
-		if err != nil {
-			return req, err
-		}
-		err = report("op.staged_verify", func(p Progress) error {
-			copied, e := Verify(staged, d.Profile, limit, p)
-			if e == nil && copied != info {
-				e = fmt.Errorf("staged image differs from verified source")
-			}
-			return e
-		})
-		if err != nil {
-			return req, err
-		}
+	if err = ctx.Err(); err != nil {
+		return req, err
+	}
+	if err = downloaded.moveTo(d, info, staged); err != nil {
+		return req, err
 	}
 	machine, err := MachineFor(d.Profile)
 	if err != nil {
@@ -225,7 +191,7 @@ func prepare(ctx context.Context, d Device, source string, asset *ReleaseAsset, 
 		if _, err = rand.Read(token); err != nil {
 			return err
 		}
-		req = Request{Version: RecoveryAPI, Token: hex.EncodeToString(token), State: "prepared", Device: d, Image: info, ImageBytes: info.PayloadSize + 512, NetworkPolicy: policy}
+		req = Request{Version: RecoveryAPI, Token: hex.EncodeToString(token), State: "prepared", Device: d, Image: info, ImageBytes: imageBytes, FileSHA256: info.PublisherFileSHA256, NetworkPolicy: policy}
 		if snapshot != nil {
 			data, _, _, e := systemConfiguration(snapshot.Data)
 			if e != nil {
@@ -256,16 +222,31 @@ func prepare(ctx context.Context, d Device, source string, asset *ReleaseAsset, 
 }
 
 func LoadPrepared(d Device, progress Progress) (Request, error) {
+	return loadPrepared(d, true, progress)
+}
+
+func loadPrepared(d Device, recheckImage bool, progress Progress) (Request, error) {
 	var req Request
 	err := ReadJSON(filepath.Join(StageDir(d), "request.json"), &req)
 	if err != nil {
 		return req, err
 	}
-	if req.Version != RecoveryAPI || req.ImageBytes != req.Image.PayloadSize+512 || len(req.Token) != 64 || !SameDisk(d, req.Device) || (req.State != "prepared" && req.State != "arming" && req.State != "armed") {
+	if req.Version != RecoveryAPI || req.ImageBytes != req.Image.PayloadSize+512+PublisherSector ||
+		len(req.FileSHA256) != 64 || req.FileSHA256 != req.Image.PublisherFileSHA256 ||
+		len(req.Token) != 64 || !SameDisk(d, req.Device) || (req.State != "prepared" && req.State != "arming" && req.State != "armed") {
 		return req, fmt.Errorf("installation request does not match this device / state")
 	}
 	if err := RequestHashes(&req, StageDir(d), true, progress); err != nil {
 		return req, err
+	}
+	if recheckImage {
+		info, err := Verify(filepath.Join(StageDir(d), "image.img"), d.Profile, req.ImageBytes, progress)
+		if err != nil {
+			return req, err
+		}
+		if info != req.Image {
+			return req, fmt.Errorf("staged image differs from the installation request")
+		}
 	}
 	return req, nil
 }
@@ -289,7 +270,7 @@ func RequestHashes(req *Request, dir string, verify bool, progress Progress) err
 		name string
 		hash *string
 	}{
-		{"image.img", &req.FileSHA256}, {"kernel.itb", &req.KernelSHA256},
+		{"kernel.itb", &req.KernelSHA256},
 		{"firstboot.txt", &req.FirstbootSHA256}, {"uEnv.txt", &req.EnvSHA256},
 	}
 	machine, machineErr := MachineFor(req.Device.Profile)
@@ -303,7 +284,7 @@ func RequestHashes(req *Request, dir string, verify bool, progress Progress) err
 		files = []struct {
 			name string
 			hash *string
-		}{{"image.img", &req.FileSHA256}, {"firstboot.txt", &req.FirstbootSHA256}}
+		}{{"firstboot.txt", &req.FirstbootSHA256}}
 		for _, name := range names {
 			hash, err := HashFile(filepath.Join(dir, name), nil)
 			if err != nil {

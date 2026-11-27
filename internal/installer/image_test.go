@@ -103,18 +103,18 @@ func TestRootImageUsed(t *testing.T) {
 }
 
 func TestVerifyRawEROFS(t *testing.T) {
-	if _, err := Verify(fixtureImageWith(t, erofsRoot(8192, 0)), "nanokvm", 512*MiB, nil); err != nil {
+	if _, err := Verify(signFixture(t, fixtureImageWith(t, erofsRoot(8192, 0)), "nanokvm", testPublisher(t)), "nanokvm", 512*MiB, nil); err != nil {
 		t.Fatal(err)
 	}
 	// An EROFS image claiming more than its partition is rejected.
-	if _, err := Verify(fixtureImageWith(t, erofsRoot(16384, 0)), "nanokvm", 512*MiB, nil); err == nil ||
+	if _, err := Verify(signFixture(t, fixtureImageWith(t, erofsRoot(16384, 0)), "nanokvm", testPublisher(t)), "nanokvm", 512*MiB, nil); err == nil ||
 		!strings.Contains(err.Error(), "invalid root filesystem payload") {
 		t.Fatalf("oversized EROFS root: %v", err)
 	}
 }
 
 func TestVerifyRaw(t *testing.T) {
-	path := fixtureImage(t)
+	path := signedFixture(t)
 	s, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestVerifyRaw(t *testing.T) {
 }
 
 func TestRejectCorruptAndLegacy(t *testing.T) {
-	path := fixtureImage(t)
+	path := signedFixture(t)
 	f, _ := os.OpenFile(path, os.O_RDWR, 0)
 	_, _ = f.WriteAt([]byte{1}, 1024)
 	f.Close()
@@ -174,13 +174,14 @@ func TestMetadataBounds(t *testing.T) {
 	}
 }
 
-func TestRejectCompressedInputs(t *testing.T) {
+func TestRejectMalformedCompressedInputs(t *testing.T) {
+	testPublisher(t)
 	for _, name := range []string{"image.img.gz", "image.img.xz"} {
 		path := filepath.Join(t.TempDir(), name)
 		if err := os.WriteFile(path, []byte("not raw"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Verify(path, "nanokvm", MiB, nil); err == nil || !strings.Contains(err.Error(), "only raw .img") {
+		if _, err := Verify(path, "nanokvm", MiB, nil); err == nil {
 			t.Fatalf("accepted compressed image %s: %v", name, err)
 		}
 	}

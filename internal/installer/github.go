@@ -2,8 +2,6 @@ package installer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -105,7 +103,7 @@ func FetchRelease(ctx context.Context, repository, tag string) (Release, error) 
 func ImageAssets(rel Release, profile string) []ReleaseAsset {
 	var out []ReleaseAsset
 	for _, a := range rel.Assets {
-		n := strings.ToLower(a.Name)
+		n := ImageAssetName(a.Name)
 		if !strings.HasSuffix(n, ".img") {
 			continue
 		}
@@ -121,34 +119,6 @@ func ImageAssets(rel Release, profile string) []ReleaseAsset {
 	return out
 }
 
-func Download(ctx context.Context, a ReleaseAsset, destination string, maxBytes int64, progress Progress) error {
-	if a.Size <= 0 || a.Size > maxBytes {
-		return fmt.Errorf("release asset exceeds staging capacity")
-	}
-	body, err := OpenReleaseStream(ctx, a)
-	if err != nil {
-		return err
-	}
-	defer body.Close()
-	f, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := CopyProgress(io.MultiWriter(f, h), io.LimitReader(body, a.Size+1), a.Size, progress)
-	if err != nil {
-		return err
-	}
-	if n != a.Size {
-		return fmt.Errorf("incomplete or oversized download")
-	}
-	if a.Digest != "" && a.Digest != "sha256:"+hex.EncodeToString(h.Sum(nil)) {
-		return fmt.Errorf("GitHub asset SHA-256 mismatch")
-	}
-	return f.Sync()
-}
-
 func OpenReleaseStream(ctx context.Context, a ReleaseAsset) (io.ReadCloser, error) {
 	u, err := url.Parse(a.URL)
 	if err != nil || u.Scheme != "https" || u.Host != "github.com" {
@@ -158,6 +128,7 @@ func OpenReleaseStream(ctx context.Context, a ReleaseAsset) (io.ReadCloser, erro
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := httpClient(2 * time.Hour).Do(req)
 	if err != nil {
 		return nil, err

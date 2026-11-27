@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -140,7 +141,7 @@ func RecoverMMC(bootDevice string, report Reporter) (installed bool, err error) 
 		return false, fmt.Errorf("installation request changed")
 	}
 	var req Request
-	err = report("Rechecking staged image and configuration", func(p Progress) error { var e error; req, e = LoadPrepared(staged, p); return e })
+	err = report("Rechecking staged configuration", func(p Progress) error { var e error; req, e = loadPrepared(staged, false, p); return e })
 	if err != nil {
 		return false, err
 	}
@@ -163,33 +164,14 @@ func RecoverMMC(bootDevice string, report Reporter) (installed bool, err error) 
 	}
 	defer func() { _, _ = unmountRecovery(ram) }()
 	cache := filepath.Join(ram, "image.img")
-	err = report("Loading complete image from userdata into RAM", func(p Progress) error {
+	var verified Image
+	err = report("Verifying image publisher while loading into RAM", func(p Progress) error {
 		s, e := os.Open(filepath.Join(path, "image.img"))
 		if e != nil {
 			return e
 		}
 		defer s.Close()
-		t, e := os.OpenFile(cache, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if e != nil {
-			return e
-		}
-		defer t.Close()
-		hash, e := copyRawImage(t, s, req.ImageBytes, p)
-		if e != nil {
-			return e
-		}
-		if hash != req.FileSHA256 {
-			return fmt.Errorf("RAM copy checksum mismatch")
-		}
-		return nil
-	})
-	if err != nil {
-		return false, err
-	}
-	var verified Image
-	err = report("Validating complete RAM image", func(p Progress) error {
-		var e error
-		verified, e = Verify(cache, d.Profile, min(d.Bytes, 4*1024*MiB), p)
+		verified, e = stagePublisherImage(context.Background(), WithProgress(s, req.ImageBytes, p), cache, d.Profile, req.ImageBytes, nil)
 		return e
 	})
 	if err != nil {
@@ -197,6 +179,14 @@ func RecoverMMC(bootDevice string, report Reporter) (installed bool, err error) 
 	}
 	if verified != req.Image {
 		return false, fmt.Errorf("RAM image differs from installation request")
+	}
+	r, e := OpenImage(cache)
+	if e != nil {
+		return false, e
+	}
+	defer r.Close()
+	if e = os.Remove(cache); e != nil {
+		return false, e
 	}
 	firstboot, e := os.ReadFile(filepath.Join(path, "firstboot.txt"))
 	if e != nil {
@@ -291,11 +281,6 @@ func RecoverMMC(bootDevice string, report Reporter) (installed bool, err error) 
 			return false, err
 		}
 	}
-	r, e := OpenImage(cache)
-	if e != nil {
-		return false, e
-	}
-	defer r.Close()
 	err = report("Writing SD image and verifying disk readback", func(p Progress) error { return WritePayload(target, r, verified, p) })
 	if err != nil {
 		return false, err

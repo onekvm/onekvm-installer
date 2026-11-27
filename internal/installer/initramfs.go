@@ -36,6 +36,11 @@ func RecoveryInitramfsWithFiles(files map[string][]byte) ([]byte, error) {
 	}
 	sort.Strings(names)
 	entries := []archiveFile{{"init", syscall.S_IFREG | 0755, payload}}
+	trust, err := publisherTrust()
+	if err != nil {
+		return nil, err
+	}
+	entries = append(entries, archiveFile{publisherInitramfsFile, syscall.S_IFREG | 0644, trust})
 	for _, name := range names {
 		entries = append(entries, archiveFile{name, syscall.S_IFREG | 0644, files[name]})
 	}
@@ -50,7 +55,14 @@ func RecoveryInitramfsWithBase(base []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	archive, err := recoveryArchive(payload)
+	trust, err := publisherTrust()
+	if err != nil {
+		return nil, err
+	}
+	archive, err := compressedArchive([]archiveFile{
+		{"init", syscall.S_IFREG | 0755, payload},
+		{publisherInitramfsFile, syscall.S_IFREG | 0644, trust},
+	})
 	if err != nil || len(base) == 0 {
 		return archive, err
 	}

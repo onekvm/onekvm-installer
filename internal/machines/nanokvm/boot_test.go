@@ -111,7 +111,8 @@ func TestReplaceBootstrapClearsOldFilesWithoutBackup(t *testing.T) {
 	if got, err := os.ReadFile(outside); err != nil || string(got) != "keep" {
 		t.Fatal("cleanup followed a symlink", err)
 	}
-	loaded, err := installer.LoadPrepared(d, nil)
+	var loaded installer.Request
+	err = installer.ReadJSON(filepath.Join(installer.StageDir(d), "request.json"), &loaded)
 	if err != nil || loaded.State != "armed" {
 		t.Fatal("completed request cannot be recovered", err)
 	}
@@ -158,8 +159,7 @@ func TestBootstrapFailureKeepsRetryStateWithoutRestoringOldBoot(t *testing.T) {
 	if err := os.WriteFile(kernel, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	req, err = installer.LoadPrepared(d, nil)
-	if err != nil {
+	if err = installer.ReadJSON(filepath.Join(installer.StageDir(d), "request.json"), &req); err != nil {
 		t.Fatal(err)
 	}
 	plan, err = planBootstrap(d, req)

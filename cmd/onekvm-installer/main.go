@@ -223,7 +223,7 @@ func execute(ctx context.Context, args []string) error {
 			return fmt.Errorf("verify requires --image PATH")
 		}
 		var info installer.Image
-		err := report("Validating image metadata and SHA-256", func(p installer.Progress) error {
+		err := report(tr.T("op.verify"), func(p installer.Progress) error {
 			var e error
 			info, e = installer.Verify(*image, *profile, 4*1024*installer.MiB, p)
 			return e

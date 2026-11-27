@@ -27,10 +27,8 @@ func TestGitHubDownloadPrecedesAccountAndIsReused(t *testing.T) {
 		if m.page != busyPage || m.username != "" || m.password != "" || d.Profile != "nanokvm" || a.Name != m.asset.Name {
 			t.Fatal("download did not run immediately after image selection")
 		}
-		if err := report("op.download", func(p installer.Progress) error { p(100, 100); return nil }); err != nil {
-			return err
-		}
-		return report("op.verify", func(installer.Progress) error {
+		return report("op.download", func(p installer.Progress) error {
+			p(100, 100)
 			image.Source = "/data/test-download/image.img"
 			image.Image = installer.Image{Profile: "nanokvm", BuildID: "verified-build"}
 			return nil
@@ -52,8 +50,8 @@ func TestGitHubDownloadPrecedesAccountAndIsReused(t *testing.T) {
 		t.Fatal("selection did not schedule an immediate download")
 	}
 	view := ansi.Strip(m.View())
-	if !strings.Contains(view, "Downloading full image") || !strings.Contains(view, "○ Validating image") {
-		t.Fatal("download did not show current and pending steps", view)
+	if !strings.Contains(view, "Downloading and verifying image") {
+		t.Fatal("download did not show publisher verification", view)
 	}
 	runJobs(m, cmd)
 	if downloads != 1 || m.page != accountPage || m.source != "/data/test-download/image.img" {

@@ -42,8 +42,8 @@ curl -fsSL onekvm.sh \
 
 1. 选择语言。
 2. 传入 `--iam-pro` 时查看联网与硬件使用项目。「详情」显示客户端软件、连接目标和风险点数量。关闭可选联网功能后可继续；关闭处理器、内存、存储或 Linux 内核时不能继续。
-3. 选择 GitHub 镜像、HTTP(S) 地址或本地 `.img`。
-4. 校验元数据、profile、存储类型和 SHA-256。
+3. 选择 GitHub、HTTP(S) 地址或本地的签名镜像（`.img`、`.img.gz`、`.img.xz`）。
+4. 验证发布者签名、SHA-256、机型和存储类型。
 5. 已安装 OneKVM 时，选择保留配置或全新安装。全新安装会创建管理员并设置时区。
 6. 分别设置有线网络和 Wi-Fi。
 7. 检查当前设备和所选镜像。
@@ -89,6 +89,10 @@ curl -fsSL onekvm.sh \
 ./onekvm-installer solution --image /data/OneKVM.img
 ./onekvm-installer solution --image /data/OneKVM.img --json
 ```
+
+签名镜像可用相同的发布者证书离线验证。旧版无签名镜像会被拒绝，请选择适用于该设备的签名版本。自用镜像可在暂存时签名，再用 `ONEKVM_IMAGE_TRUST` 指定单独准备的 PEM 公共证书文件。此设置适用于 `verify`、`install`、`prepare` 和 `arm`。正式安装器内置发布者证书。
+
+暂存空间须能容纳完整解压镜像。直写 SD 在内存中暂存，其他目标先暂存到用户数据分区，进入安装器恢复环境后还需要足够的内存加载完整镜像。`.img.xz` 需要设备上的 `xz` 命令，也可在另一台机器上解压后选择得到的签名 `.img`。
 
 `install` 和 `prepare` 也可以直接给镜像 URL。文件先下载到临时目录，再按本地镜像同样校验：
 

@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const RecoveryAPI = 2
+const RecoveryAPI = 3
 const MiB = 1024 * 1024
 const RAMReserve = 40 * MiB
 const StageName = ".onekvm-installer"

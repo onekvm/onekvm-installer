@@ -372,7 +372,7 @@
   "risk.update.point.4": "If the update client or file parser has an exploitable, as-yet-undiscovered vulnerability and processes input that triggers it, service failures or other security effects may occur. No specific vulnerability is established here.",
   "risk.extensions.title": "Extension catalog and package downloads",
   "risk.extensions.summary": "onekvm-extension-host / opkg / wget · configured package feeds",
-  "risk.extensions.targets": "Preview feeds:\nhttps://pkg-dev.onekvm.org\nhttps://pkg-dev.sgp.onekvm.org\nhttps://pkg-dev.tyo.onekvm.org\nStable feeds:\nhttps://pkg.onekvm.org\nhttps://pkg.sgp.onekvm.org\nhttps://pkg.tyo.onekvm.org\nOnly the selected image channel and its configured feeds/mirrors apply; custom feeds use their configured URLs.",
+  "risk.extensions.targets": "Feeds:\nhttps://pkg.onekvm.org\nhttps://pkg.sgp.onekvm.org\nhttps://pkg.tyo.onekvm.org\nPreview uses /preview/<product>/<version>, stable uses /<product>/<version>; custom feeds use their configured URLs.",
   "risk.extensions.point.1": "Feed and mirror operators can log the source IP, catalog and package requests, and access times. Their use of these records may be unknown.",
   "risk.extensions.point.2": "If an untrusted extension is installed, it could abuse its granted permissions to read data, use the network or control devices. Installing an extension does not itself establish that it is malicious.",
   "risk.extensions.point.3": "Compromised package publishers or trusted signing keys may introduce malicious packages. Adding a source or key expands the publishers being trusted.",

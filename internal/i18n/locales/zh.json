@@ -372,7 +372,7 @@
   "risk.update.point.4": "若更新客户端或文件解析程序实际存在可利用的未知漏洞，且处理了能触发该漏洞的输入，才可能出现服务异常或其他安全影响；此处未确认具体漏洞。",
   "risk.extensions.title": "扩展目录与软件包下载",
   "risk.extensions.summary": "onekvm-extension-host / opkg / wget · 配置的软件包源",
-  "risk.extensions.targets": "预览通道：\nhttps://pkg-dev.onekvm.org\nhttps://pkg-dev.sgp.onekvm.org\nhttps://pkg-dev.tyo.onekvm.org\n正式通道：\nhttps://pkg.onekvm.org\nhttps://pkg.sgp.onekvm.org\nhttps://pkg.tyo.onekvm.org\n仅使用所选镜像通道的软件包源及配置的镜像站；自定义源按其配置地址访问。",
+  "risk.extensions.targets": "软件包源：\nhttps://pkg.onekvm.org\nhttps://pkg.sgp.onekvm.org\nhttps://pkg.tyo.onekvm.org\n预览通道使用 /preview/<product>/<version>，正式通道使用 /<product>/<version>；自定义源按其配置地址访问。",
   "risk.extensions.point.1": "软件包源和镜像站可记录来源 IP、目录及软件包请求和访问时间，记录的用途可能未知。",
   "risk.extensions.point.2": "若安装了不可信扩展，它可能滥用已获授权限来读取数据、访问网络或控制设备；不能仅因安装了扩展就认定其恶意。",
   "risk.extensions.point.3": "软件包发布者或受信任签名密钥失陷，可能引入恶意软件包；添加软件源或密钥会扩大信任范围。",

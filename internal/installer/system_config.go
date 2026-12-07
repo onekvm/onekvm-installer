@@ -123,6 +123,9 @@ func systemConfiguration(data []byte) ([]byte, AccessInfo, string, error) {
 	if json.Unmarshal(cfg["schema_version"], &version) != nil || version < 1 {
 		return nil, access, "", fmt.Errorf("system configuration has no schema version")
 	}
+	if _, err := migrateLegacyNullNetworkLists(cfg); err != nil {
+		return nil, access, "", fmt.Errorf("invalid system network settings")
+	}
 	var auth struct {
 		Users []map[string]json.RawMessage `json:"users"`
 	}
@@ -282,7 +285,7 @@ func ConfigurationHook(req Request) ([]byte, error) {
 		extras.WriteString("rm -f \"$dest/etc/onekvm/network-policy.json\" || fatal 'Cannot clear obsolete network policy'\n")
 	}
 	if req.SSHEnabled {
-		extras.WriteString("mkdir -p \"$dest/etc/systemd/system/sockets.target.wants\" || fatal 'Cannot restore SSH startup'\nln -sf /usr/lib/systemd/system/dropbear.socket \"$dest/etc/systemd/system/sockets.target.wants/dropbear.socket\" || fatal 'Cannot restore SSH startup'\n")
+		extras.WriteString("mkdir -p \"$dest/etc/systemd/system/sockets.target.wants\" || fatal 'Cannot restore SSH startup'\nchmod 0755 \"$dest/etc/systemd\" \"$dest/etc/systemd/system\" \"$dest/etc/systemd/system/sockets.target.wants\" || fatal 'Cannot fix SSH startup directory permissions'\nln -sf /usr/lib/systemd/system/dropbear.socket \"$dest/etc/systemd/system/sockets.target.wants/dropbear.socket\" || fatal 'Cannot restore SSH startup'\n")
 	}
 	if req.Timezone != "" {
 		if _, err := (SystemSettings{Language: "en", Timezone: req.Timezone}).Normalize(); err != nil {
@@ -314,6 +317,7 @@ onekvmrestore_run() {
     # running without root must be able to traverse them.
     umask 022
     mkdir -p "$dest/etc/onekvm" || fatal 'Cannot create system configuration directory'
+    chmod 0755 "$dest" "$dest/etc" "$dest/etc/onekvm" || fatal 'Cannot fix system configuration directory permissions'
     umask 077
     if [ -e "$dest/etc/onekvm/config.json" ]; then
         cmp -s "$boot/onekvm-system-config.json" "$dest/etc/onekvm/config.json" || fatal 'Refusing to replace an existing system configuration'

@@ -74,13 +74,13 @@ func TestRawCopyRejectsSizeChanges(t *testing.T) {
 }
 
 func TestStageRawImageUnchanged(t *testing.T) {
-	source := fixtureImage(t)
+	source := signedFixture(t)
 	info, err := Verify(source, "nanokvm", 512*MiB, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	destination := filepath.Join(t.TempDir(), "image.img")
-	if err := stageLocalImage(source, destination, info.PayloadSize+512, nil); err != nil {
+	if err := stageLocalImage(source, destination, info.PayloadSize+512+PublisherSector, nil); err != nil {
 		t.Fatal(err)
 	}
 	want, err := HashFile(source, nil)

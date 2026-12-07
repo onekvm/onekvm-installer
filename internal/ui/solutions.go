@@ -46,6 +46,9 @@ func (m *model) afterChecks() tea.Cmd {
 		m.goPage(confirmPage)
 		return textinput.Blink
 	case "account":
+		if m.opts.Command == "upgrade" {
+			return m.startUpgradeProbe()
+		}
 		if m.opts.Device.Reinstall {
 			m.goPage(reinstallModePage)
 			return nil

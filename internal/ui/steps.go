@@ -24,22 +24,21 @@ type taskStep struct {
 func newTaskStatus(kind, label string, download bool) *taskStatus {
 	keys := []string{label}
 	switch kind {
-	case "download", "remote-download":
-		keys = []string{"op.download", "op.verify"}
 	case "prepare", "prepare-downloaded":
-		keys = []string{label, "op.cleanup"}
-		if download && kind != "prepare-downloaded" {
-			keys = append(keys, "op.download")
+		if kind == "prepare" {
+			if download {
+				keys = append(keys, "op.download")
+			} else {
+				keys = append(keys, "op.verify")
+			}
 		}
-		keys = append(keys, "op.verify")
-		if !download && kind != "prepare-downloaded" {
-			keys = append(keys, "op.stage", "op.staged_verify")
-		}
-		keys = append(keys, "op.extract", "op.finalize")
+		keys = append(keys, "op.cleanup", "op.extract", "op.finalize")
 	case "direct":
 		keys = []string{"op.prepare", "op.direct_check", "op.direct_write", "op.direct_config"}
 	case "arm":
 		keys = []string{"op.recheck", "op.boot_check", "op.boot_cleanup", "op.arm"}
+	case "upgrade":
+		keys = []string{"op.upgrade_check", "op.upgrade_perms", "op.upgrade_mark", "op.upgrade_rootfs", "op.upgrade_boot", "op.upgrade_switch"}
 	}
 	s := &taskStatus{label: label}
 	for _, key := range keys {

@@ -19,6 +19,9 @@ var commands = []commandHelp{
 	{"install", "[options]", []string{"image", "url", "interface", "tag", "catalog"}, []string{
 		"onekvm-installer", "onekvm-installer install --image /data/OneKVM.img", "onekvm-installer install --url https://mirror.example/onekvm.img",
 	}},
+	{"upgrade", "[options]", []string{"image", "url", "tag", "catalog"}, []string{
+		"onekvm-installer upgrade", "onekvm-installer upgrade --image /data/OneKVM.img", "onekvm-installer upgrade --url https://mirror.example/onekvm.img",
+	}},
 	{"prepare", "[options]", []string{"image", "url", "interface", "tag", "catalog"}, []string{
 		"onekvm-installer prepare --image /data/OneKVM.img", "onekvm-installer prepare --url https://mirror.example/onekvm.img", "onekvm-installer arm",
 	}},
@@ -75,11 +78,11 @@ func writeHelp(w io.Writer, tr i18n.Translator, command string) error {
 		section("usage")
 		fmt.Fprintln(&out, "  onekvm-installer [command] [options]")
 		section("install")
-		for _, cmd := range commands[:3] {
+		for _, cmd := range commands[:4] {
 			row(cmd.name, t("cli.command."+cmd.name))
 		}
 		section("inspect")
-		for _, cmd := range commands[3:] {
+		for _, cmd := range commands[4:] {
 			row(cmd.name, t("cli.command."+cmd.name))
 		}
 		options = []string{"image", "url", "interface", "tag", "catalog", "profile"}
@@ -105,7 +108,7 @@ func writeHelp(w io.Writer, tr i18n.Translator, command string) error {
 	}
 	if command == "" {
 		fmt.Fprintf(&out, "\n%s\n", t("cli.help.more"))
-	} else if command == "install" || command == "prepare" || command == "arm" {
+	} else if command == "install" || command == "upgrade" || command == "prepare" || command == "arm" {
 		fmt.Fprintf(&out, "\n%s\n", t("cli.help."+command+".note"))
 	}
 	_, err := io.WriteString(w, out.String())

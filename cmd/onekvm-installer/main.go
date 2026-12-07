@@ -119,14 +119,14 @@ func execute(ctx context.Context, args []string) error {
 		fmt.Println("onekvm-installer " + buildinfo.Version)
 		return nil
 	}
-	if *iamPro && name != "install" && name != "prepare" {
-		return fmt.Errorf("--iam-pro is only supported by install and prepare")
+	if *iamPro && name != "install" && name != "prepare" && name != "upgrade" {
+		return fmt.Errorf("--iam-pro is only supported by install, upgrade and prepare")
 	}
 	if *image != "" && *remoteURL != "" {
 		return fmt.Errorf("--image and --url cannot be used together")
 	}
-	if *remoteURL != "" && name != "install" && name != "prepare" {
-		return fmt.Errorf("--url is only supported by install and prepare")
+	if *remoteURL != "" && name != "install" && name != "prepare" && name != "upgrade" {
+		return fmt.Errorf("--url is only supported by install, upgrade and prepare")
 	}
 	if *jsonOutput && name != "solution" {
 		return fmt.Errorf("--json is only supported by solution")
@@ -223,7 +223,7 @@ func execute(ctx context.Context, args []string) error {
 			return fmt.Errorf("verify requires --image PATH")
 		}
 		var info installer.Image
-		err := report("Validating image metadata and SHA-256", func(p installer.Progress) error {
+		err := report(tr.T("op.verify"), func(p installer.Progress) error {
 			var e error
 			info, e = installer.Verify(*image, *profile, 4*1024*installer.MiB, p)
 			return e
@@ -233,7 +233,7 @@ func execute(ctx context.Context, args []string) error {
 		}
 		return jsonOut(info)
 	}
-	if name != "inspect" && name != "releases" && name != "prepare" && name != "install" && name != "arm" {
+	if name != "inspect" && name != "releases" && name != "prepare" && name != "install" && name != "arm" && name != "upgrade" {
 		return fmt.Errorf("unknown command %q", name)
 	}
 	catalog, err := installer.LoadCatalog(*catalogPath)
@@ -279,6 +279,11 @@ func execute(ctx context.Context, args []string) error {
 	}
 	if err = installer.CheckRuntime(d); err != nil {
 		return err
+	}
+	if name == "upgrade" {
+		if !installer.SupportsUpgrade(d) {
+			return fmt.Errorf("in-place upgrade requires an installed OneKVM system")
+		}
 	}
 	if name == "install" || name == "prepare" {
 		if _, err := os.Stat(filepath.Join("/sys/class/net", *iface)); err != nil {

@@ -1,10 +1,7 @@
 package nanokvmpro
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -15,71 +12,9 @@ import (
 	"time"
 
 	"github.com/onekvm/onekvm-installer/internal/installer"
-	"golang.org/x/sys/unix"
 )
 
-// Hold the metadata trailer back while streaming the image to the SD card.
-type payloadWriter struct {
-	target  io.Writer
-	tail    []byte
-	written int64
-}
-
-func (w *payloadWriter) Write(p []byte) (int, error) {
-	n := len(p)
-	combined := append(w.tail, p...)
-	if len(combined) > 512 {
-		data := combined[:len(combined)-512]
-		count, err := w.target.Write(data)
-		w.written += int64(count)
-		if err != nil {
-			return 0, err
-		}
-		if count != len(data) {
-			return 0, io.ErrShortWrite
-		}
-	}
-	w.tail = bytes.Clone(combined[max(0, len(combined)-512):])
-	return n, nil
-}
-
-func streamSD(target io.ReadWriteSeeker, source io.Reader, size int64, digest string, progress installer.Progress) (installer.Image, error) {
-	if _, err := target.Seek(0, io.SeekStart); err != nil {
-		return installer.Image{}, err
-	}
-	writer := &payloadWriter{target: target}
-	hash := sha256.New()
-	reader := installer.WithProgress(io.TeeReader(io.LimitReader(source, size+1), io.MultiWriter(writer, hash)), size, progress)
-	info, err := installer.VerifyStream(reader, "pro-sd", size)
-	if err != nil {
-		return installer.Image{}, err
-	}
-	if info.PayloadSize+512 != size || writer.written != info.PayloadSize {
-		return installer.Image{}, fmt.Errorf("incomplete or oversized download")
-	}
-	if digest != "" && digest != "sha256:"+hex.EncodeToString(hash.Sum(nil)) {
-		return installer.Image{}, fmt.Errorf("GitHub asset SHA-256 mismatch")
-	}
-	if f, ok := target.(interface{ Sync() error }); ok {
-		if err = f.Sync(); err != nil {
-			return installer.Image{}, err
-		}
-	}
-	if _, err = target.Seek(0, io.SeekStart); err != nil {
-		return installer.Image{}, err
-	}
-	readback := io.MultiReader(io.LimitReader(target, info.PayloadSize), bytes.NewReader(writer.tail))
-	checked, err := installer.VerifyStream(installer.WithProgress(readback, size, progress), "pro-sd", size)
-	if err != nil {
-		return installer.Image{}, fmt.Errorf("SD readback: %w", err)
-	}
-	if checked != info {
-		return installer.Image{}, fmt.Errorf("disk readback metadata mismatch")
-	}
-	return info, nil
-}
-
-func (m Machine) InstallDirect(ctx context.Context, d installer.Device, source string, asset *installer.ReleaseAsset, firstboot []byte, report installer.Reporter) (installer.AccessInfo, error) {
+func (m Machine) InstallDirect(ctx context.Context, d installer.Device, source string, asset *installer.ReleaseAsset, downloaded *installer.DownloadedImage, firstboot []byte, report installer.Reporter) (installer.AccessInfo, error) {
 	var access installer.AccessInfo
 	if d.Reinstall {
 		return access, fmt.Errorf("reinstallation requires recovery")
@@ -115,29 +50,12 @@ func (m Machine) InstallDirect(ctx context.Context, d installer.Device, source s
 		if err != nil {
 			return err
 		}
-		if policy != nil && len(policy.Disabled) > 0 && asset != nil {
-			return fmt.Errorf("network policy requires a verified local image before writing")
+		localFile, local, err = installer.OpenVerifiedDirect(ctx, d, source, asset, downloaded, p)
+		if err != nil {
+			return err
 		}
-		if asset == nil {
-			localFile, err = openLocalImage(source, d.Disk)
-			if err != nil {
-				return err
-			}
-			st, err := localFile.Stat()
-			if err != nil {
-				return err
-			}
-			local, err = installer.VerifyStream(installer.WithProgress(localFile, st.Size(), p), d.Profile, min(d.Bytes, 4*1024*installer.MiB))
-			if err != nil {
-				return err
-			}
-		} else if asset.Size <= 512 || asset.Size > d.Bytes {
-			return fmt.Errorf("release asset exceeds target capacity")
-		}
-		if asset == nil {
-			if err := installer.CheckNetworkPolicy(local, policy); err != nil {
-				return err
-			}
+		if err := installer.CheckNetworkPolicy(local, policy); err != nil {
+			return err
 		}
 		return ctx.Err()
 	})
@@ -165,15 +83,6 @@ func (m Machine) InstallDirect(ctx context.Context, d installer.Device, source s
 			return fmt.Errorf("target is not a whole block device")
 		}
 		if err = syscall.Flock(int(target.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-			return err
-		}
-		if asset != nil {
-			r, err := installer.OpenReleaseStream(context.WithoutCancel(ctx), *asset)
-			if err != nil {
-				return err
-			}
-			defer r.Close()
-			local, err = streamSD(target, r, asset.Size, asset.Digest, p)
 			return err
 		}
 		if _, err = localFile.Seek(0, io.SeekStart); err != nil {
@@ -279,36 +188,4 @@ func validateProSDCard(boot string) error {
 		return fmt.Errorf("image lacks the 128 MiB installed boot layout marker")
 	}
 	return nil
-}
-
-func openLocalImage(path, disk string) (*os.File, error) {
-	if !strings.EqualFold(filepath.Ext(path), ".img") {
-		return nil, fmt.Errorf("only raw .img images are supported")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	fail := func(e error) (*os.File, error) { f.Close(); return nil, e }
-	st, err := f.Stat()
-	if err != nil {
-		return fail(err)
-	}
-	if !st.Mode().IsRegular() {
-		return fail(fmt.Errorf("image must be a regular .img file"))
-	}
-	stat, ok := st.Sys().(*syscall.Stat_t)
-	if !ok {
-		return fail(fmt.Errorf("cannot identify local image filesystem"))
-	}
-	backing, err := filepath.EvalSymlinks(fmt.Sprintf("/sys/dev/block/%d:%d", unix.Major(uint64(stat.Dev)), unix.Minor(uint64(stat.Dev))))
-	// Non-block filesystems (tmpfs) have no sysfs entry.
-	if err != nil && !os.IsNotExist(err) {
-		return fail(err)
-	}
-	device := "/dev/" + filepath.Base(backing)
-	if device == disk || installer.ParentDisk(device) == disk {
-		return fail(fmt.Errorf("local image is stored on the target SD card; move it to eMMC or use GitHub"))
-	}
-	return f, nil
 }

@@ -30,13 +30,6 @@ func extractProBootstrap(image, dir, profile string, p installer.Progress) error
 		return fmt.Errorf("Pro SD does not require a recovery bootstrap")
 	}
 	fat := io.NewSectionReader(r, proBootStart*512, proBootSectors*512)
-	api, err := installer.FatFile(fat, "instapi", 16)
-	if err != nil {
-		return err
-	}
-	if string(api) != fmt.Sprintf("%d\n", installer.RecoveryAPI) {
-		return fmt.Errorf("unsupported installation recovery API")
-	}
 	for name, spec := range map[string]struct {
 		file  string
 		limit int64
@@ -47,6 +40,16 @@ func extractProBootstrap(image, dir, profile string, p installer.Progress) error
 		}
 		if err = validateBootstrapPayload(name, payload); err != nil {
 			return err
+		}
+		if name == "initramfs.uimg" {
+			ramdisk, err := installer.RecoveryInitramfsWithBase(payload[64:])
+			if err != nil {
+				return err
+			}
+			payload = ramdiskImage(ramdisk)
+			if len(payload) > int(spec.limit) {
+				return fmt.Errorf("installer recovery initramfs exceeds the Pro bootstrap region")
+			}
 		}
 		if err = installer.WritePrivate(filepath.Join(dir, name), payload); err != nil {
 			return err

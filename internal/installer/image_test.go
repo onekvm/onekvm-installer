@@ -12,7 +12,27 @@ import (
 	"testing"
 )
 
+func squashRoot(used uint64) []byte {
+	root := make([]byte, 48)
+	copy(root, "hsqs")
+	binary.LittleEndian.PutUint64(root[40:], used)
+	return root
+}
+
+func erofsRoot(used uint64, incompat uint32) []byte {
+	root := make([]byte, rootHeaderSize)
+	binary.LittleEndian.PutUint32(root[1024:], 0xE0F5E1E2)
+	root[1024+12] = 12
+	binary.LittleEndian.PutUint32(root[1024+36:], uint32(used>>12))
+	binary.LittleEndian.PutUint32(root[1024+80:], incompat)
+	return root
+}
+
 func fixtureImage(t *testing.T) string {
+	return fixtureImageWith(t, squashRoot(8192))
+}
+
+func fixtureImageWith(t *testing.T, root []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "valid.img")
 	f, err := os.Create(path)
@@ -36,10 +56,7 @@ func fixtureImage(t *testing.T) string {
 	if _, err = f.WriteAt(mbr, 0); err != nil {
 		t.Fatal(err)
 	}
-	squash := make([]byte, 48)
-	copy(squash, "hsqs")
-	binary.LittleEndian.PutUint64(squash[40:], 8192)
-	if _, err = f.WriteAt(squash, 75776*512); err != nil {
+	if _, err = f.WriteAt(root, 75776*512); err != nil {
 		t.Fatal(err)
 	}
 	h := sha256.New()
@@ -66,8 +83,38 @@ func fixtureImage(t *testing.T) string {
 	return path
 }
 
+func TestRootImageUsed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		header []byte
+		used   uint64
+		ok     bool
+	}{
+		"squashfs":     {squashRoot(8192), 8192, true},
+		"erofs":        {erofsRoot(87261184, 0), 87261184, true},
+		"erofs 48-bit": {erofsRoot(8192, 0x80), 0, false},
+		"erofs short":  {erofsRoot(8192, 0)[:1100], 0, false},
+		"unknown":      {make([]byte, rootHeaderSize), 0, false},
+	} {
+		used, ok := rootImageUsed(tc.header)
+		if used != tc.used || ok != tc.ok {
+			t.Errorf("%s: got %d %v, want %d %v", name, used, ok, tc.used, tc.ok)
+		}
+	}
+}
+
+func TestVerifyRawEROFS(t *testing.T) {
+	if _, err := Verify(signFixture(t, fixtureImageWith(t, erofsRoot(8192, 0)), "nanokvm", testPublisher(t)), "nanokvm", 512*MiB, nil); err != nil {
+		t.Fatal(err)
+	}
+	// An EROFS image claiming more than its partition is rejected.
+	if _, err := Verify(signFixture(t, fixtureImageWith(t, erofsRoot(16384, 0)), "nanokvm", testPublisher(t)), "nanokvm", 512*MiB, nil); err == nil ||
+		!strings.Contains(err.Error(), "invalid root filesystem payload") {
+		t.Fatalf("oversized EROFS root: %v", err)
+	}
+}
+
 func TestVerifyRaw(t *testing.T) {
-	path := fixtureImage(t)
+	path := signedFixture(t)
 	s, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +141,7 @@ func TestVerifyRaw(t *testing.T) {
 }
 
 func TestRejectCorruptAndLegacy(t *testing.T) {
-	path := fixtureImage(t)
+	path := signedFixture(t)
 	f, _ := os.OpenFile(path, os.O_RDWR, 0)
 	_, _ = f.WriteAt([]byte{1}, 1024)
 	f.Close()
@@ -127,13 +174,14 @@ func TestMetadataBounds(t *testing.T) {
 	}
 }
 
-func TestRejectCompressedInputs(t *testing.T) {
+func TestRejectMalformedCompressedInputs(t *testing.T) {
+	testPublisher(t)
 	for _, name := range []string{"image.img.gz", "image.img.xz"} {
 		path := filepath.Join(t.TempDir(), name)
 		if err := os.WriteFile(path, []byte("not raw"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Verify(path, "nanokvm", MiB, nil); err == nil || !strings.Contains(err.Error(), "only raw .img") {
+		if _, err := Verify(path, "nanokvm", MiB, nil); err == nil {
 			t.Fatalf("accepted compressed image %s: %v", name, err)
 		}
 	}

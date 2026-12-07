@@ -244,7 +244,7 @@ func TestResumedArmUsesStagedAccessSettings(t *testing.T) {
 	m.network = installer.Network{Interface: "eth0", Mode: "dhcp", Hostname: "old-host"}
 	m.deps.arm = func(installer.Device, installer.Reporter) (installer.AccessInfo, error) {
 		return installer.AccessInfo{Username: "staged-admin", Network: installer.Network{
-			Interface: "eth0", Mode: "static", Address: "10.100.99.108/24", Hostname: "staged-host"}}, nil
+			Interface: "eth0", Mode: "static", Address: "192.168.1.30/24", Hostname: "staged-host"}}, nil
 	}
 	runJobs(m, m.startWizard())
 	m.fields[0].input.SetValue("ERASE /dev/mmcblk0")
@@ -257,7 +257,7 @@ func TestResumedArmUsesStagedAccessSettings(t *testing.T) {
 		t.Fatal("reboot later did not exit")
 	}
 	text := m.finalMessage()
-	if !strings.Contains(text, "https://10.100.99.108/") || !strings.Contains(text, "staged-admin") || !strings.Contains(text, "staged-host") || strings.Contains(text, "old-host") {
+	if !strings.Contains(text, "https://192.168.1.30/") || !strings.Contains(text, "staged-admin") || !strings.Contains(text, "staged-host") || strings.Contains(text, "old-host") {
 		t.Fatal("resumed installation showed current-system settings", text)
 	}
 }
@@ -400,7 +400,7 @@ func TestProcessingShowsCompletedCurrentAndPendingSteps(t *testing.T) {
 		if err := report("op.prepare", func(installer.Progress) error { return nil }); err != nil {
 			return nil, err
 		}
-		return nil, report("Validating image metadata and SHA-256", func(p installer.Progress) error {
+		return nil, report("op.verify", func(p installer.Progress) error {
 			p(25, 100)
 			close(started)
 			<-release
@@ -411,7 +411,7 @@ func TestProcessingShowsCompletedCurrentAndPendingSteps(t *testing.T) {
 	go func() { result <- cmd() }()
 	<-started
 	view := ansi.Strip(m.View())
-	for _, want := range []string{"✓ Creating first-boot configuration", "Validating image metadata and SHA-256", "○ Extracting installer recovery kernel", "○ Saving and checking installation files", "25%"} {
+	for _, want := range []string{"✓ Creating first-boot configuration", "Verifying image publisher and integrity", "○ Extracting installer recovery kernel", "○ Saving and checking installation files", "25%"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("missing %q: %s", want, view)
 		}
@@ -420,7 +420,7 @@ func TestProcessingShowsCompletedCurrentAndPendingSteps(t *testing.T) {
 	release <- struct{}{}
 	m.Update(<-result)
 	view = ansi.Strip(m.View())
-	if !strings.Contains(view, "✗ Validating image") || strings.Contains(view, "✓ Extracting installer recovery kernel") || !errors.Is(m.err, failure) {
+	if !strings.Contains(view, "✗ Verifying image") || strings.Contains(view, "✓ Extracting installer recovery kernel") || !errors.Is(m.err, failure) {
 		t.Fatal("failed or unstarted work was marked complete", view)
 	}
 }
@@ -477,7 +477,7 @@ func TestCopyDHCPRequiresChoiceBeforeStaticConversion(t *testing.T) {
 			if n.Mode != "dhcp" {
 				t.Fatal("DHCP changed before conversion")
 			}
-			n.Mode, n.Address, n.Gateway = "static", "10.100.99.172/24", "10.100.99.1"
+			n.Mode, n.Address, n.Gateway = "static", "192.168.1.20/24", "192.168.1.1"
 			return n, nil
 		}
 		cmd := key(m, tea.KeyEnter)
@@ -498,7 +498,7 @@ func TestCopyDHCPRequiresChoiceBeforeStaticConversion(t *testing.T) {
 		if m.page != networkFormPage || converted != static || m.network.Hostname != "kvm-e73e" {
 			t.Fatal("wrong copy flow", m.page, m.network)
 		}
-		if static && m.fields[0].input.Value() != "10.100.99.172/24" {
+		if static && m.fields[0].input.Value() != "192.168.1.20/24" {
 			t.Fatal("current address not copied")
 		}
 	}

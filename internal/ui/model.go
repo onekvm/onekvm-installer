@@ -49,16 +49,21 @@ type services struct {
 	prepared          func(installer.Device, installer.Progress) (installer.Request, error)
 	target            func(string, installer.Device, string) (installer.Device, error)
 	direct            func(context.Context, installer.Device, string, *installer.ReleaseAsset, []byte, installer.Reporter) (installer.AccessInfo, error)
+	directDownloaded  func(context.Context, installer.Device, *installer.DownloadedImage, []byte, installer.Reporter) (installer.AccessInfo, error)
 	download          func(context.Context, installer.Device, installer.ReleaseAsset, *installer.DownloadedImage, installer.Reporter) error
 	prepareDownloaded func(context.Context, installer.Device, *installer.DownloadedImage, []byte, installer.Reporter) (installer.Request, error)
 	check             func(context.Context, installer.CheckContext) (installer.CheckResult, error)
 	repair            func(context.Context, installer.CheckContext, string) (installer.RepairPlan, error)
+	probeSlots        func(string, installer.Device) (installer.SlotState, error)
+	upgrade           func(context.Context, installer.Device, string, *installer.ReleaseAsset, *installer.NetworkPolicy, installer.Reporter) (installer.UpgradeResult, error)
+	upgradeDownloaded func(context.Context, installer.Device, *installer.DownloadedImage, *installer.NetworkPolicy, installer.Reporter) (installer.UpgradeResult, error)
 }
 
 func defaults() services {
 	return services{snapshot: installer.SnapshotSystem, prepareConfig: installer.PrepareWithConfig, prepareDownloadedConfig: installer.PrepareDownloadedWithConfig, fetch: installer.FetchRelease, network: installer.CopyEthernetNetwork, mac: installer.CurrentMAC, wifi: installer.CopyWiFi, static: installer.StaticNetwork, prepare: installer.Prepare,
 		arm: installer.Arm, reboot: delayedReboot, verify: installer.VerifyContext, downloadURL: installer.DownloadURL, prepared: installer.LoadPrepared, target: installer.ProbeTarget, direct: installer.InstallDirect,
-		download: installer.DownloadImage, prepareDownloaded: installer.PrepareDownloaded, check: installer.CheckSolutions, repair: installer.PrepareRepair}
+		download: installer.DownloadImage, directDownloaded: installer.InstallDirectDownloaded, prepareDownloaded: installer.PrepareDownloaded, check: installer.CheckSolutions, repair: installer.PrepareRepair,
+		probeSlots: installer.ProbeSlots, upgrade: installer.Upgrade, upgradeDownloaded: installer.UpgradeDownloaded}
 }
 
 type page uint8
@@ -71,6 +76,7 @@ const (
 	remotePage
 	assetsPage
 	reinstallModePage
+	upgradeReviewPage
 	accountPage
 	timezonePage
 	networkPage
@@ -132,7 +138,8 @@ func (s *taskStatus) reporter(ctx context.Context) installer.Reporter {
 		}
 		s.label, s.done, s.total = label, 0, 0
 		index := s.startStep(label)
-		if label == "Installing recovery boot files (keep power connected)" || label == "op.boot_cleanup" || label == "op.reboot" || label == "op.direct_write" || label == "op.firmware_write" {
+		if label == "Installing recovery boot files (keep power connected)" || label == "op.boot_cleanup" || label == "op.reboot" || label == "op.direct_write" || label == "op.firmware_write" ||
+			label == "op.upgrade_mark" || label == "op.upgrade_rootfs" || label == "op.upgrade_boot" || label == "op.upgrade_switch" {
 			s.critical = true
 		}
 		s.mu.Unlock()
@@ -203,6 +210,8 @@ type model struct {
 	repairPlan     *installer.RepairPlan
 	repairErr      error
 	risks          riskState
+	upgradeSlots   *installer.SlotState
+	upgradeResult  *installer.UpgradeResult
 }
 
 func newModel(ctx context.Context, opts Options, deps services) *model {
@@ -418,8 +427,14 @@ func (m *model) rebuildMenu(selected int) {
 			items = append(items, menuItem{fmt.Sprint(i), clean(a.Name), t("assets.desc", float64(a.Size)/installer.MiB)})
 		}
 	case reinstallModePage:
+		if m.opts.Command != "prepare" && installer.SupportsUpgrade(m.opts.Device) {
+			add("upgrade", "upgrade.mode", "upgrade.mode.desc")
+		}
 		add("preserve", "reinstall.preserve", "reinstall.preserve.desc")
 		add("fresh", "reinstall.fresh", "reinstall.fresh.desc")
+	case upgradeReviewPage:
+		add("start", "upgrade.confirm", "upgrade.confirm.desc")
+		add("back", "action.back", "upgrade.back.desc")
 	case networkPage:
 		add("copy", "network.copy", "network.copy.desc")
 		add("dhcp", "network.dhcp", "network.dhcp.desc")
@@ -450,7 +465,9 @@ func (m *model) rebuildMenu(selected int) {
 	case rebootPage:
 		// The default action never reboots the device.
 		add("later", "reboot.later", "reboot.later.desc")
-		if installer.DirectInstall(m.opts.Device) {
+		if m.upgradeResult != nil {
+			add("now", "reboot.now", "reboot.upgrade.desc")
+		} else if installer.DirectInstall(m.opts.Device) {
 			add("now", "reboot.now", "reboot.direct.desc")
 		} else {
 			add("now", "reboot.now", "reboot.now.desc")
@@ -509,7 +526,7 @@ func (m *model) exit() tea.Cmd {
 	}
 	m.password, m.fields = "", nil
 	m.cancelled = true
-	if m.page == rebootPage || (m.message == "done.armed" || m.message == "done.direct") {
+	if m.page == rebootPage || (m.message == "done.armed" || m.message == "done.direct" || m.message == "done.upgrade") {
 		m.message = m.readyMessage()
 	} else if m.page == preparedPage {
 		m.message = "done.prepared"
@@ -646,6 +663,14 @@ func (m *model) back() tea.Cmd {
 	case reinstallModePage:
 		m.closeDownload()
 		m.goPage(sourcePage)
+	case upgradeReviewPage:
+		m.upgradeSlots = nil
+		if m.opts.Command == "upgrade" {
+			m.closeDownload()
+			m.goPage(sourcePage)
+			return nil
+		}
+		m.goPage(reinstallModePage)
 	case accountPage:
 		if m.opts.Device.Reinstall {
 			m.goPage(reinstallModePage)
@@ -751,6 +776,9 @@ func (m *model) selectItem() tea.Cmd {
 		m.goPage(networkFormPage)
 		return textinput.Blink
 	case reinstallModePage:
+		if item.id == "upgrade" {
+			return m.startUpgradeProbe()
+		}
 		if item.id == "fresh" {
 			if m.systemSnapshot != nil {
 				clear(m.systemSnapshot.Data)
@@ -760,6 +788,21 @@ func (m *model) selectItem() tea.Cmd {
 			return textinput.Blink
 		}
 		return m.begin("system-snapshot", "op.config_snapshot", func(context.Context, installer.Reporter) (any, error) { return deps.snapshot("/") })
+	case upgradeReviewPage:
+		if item.id == "back" {
+			return m.back()
+		}
+		source, asset, downloaded := m.source, m.asset, m.downloaded
+		var policy *installer.NetworkPolicy
+		if m.opts.IAmPro {
+			policy = m.networkPolicy()
+		}
+		return m.begin("upgrade", "op.upgrade_check", func(ctx context.Context, report installer.Reporter) (any, error) {
+			if downloaded != nil {
+				return deps.upgradeDownloaded(ctx, opts.Device, downloaded, policy, report)
+			}
+			return deps.upgrade(ctx, opts.Device, source, asset, policy, report)
+		})
 	case copiedDHCPPage:
 		if item.id == "static" {
 			current := m.network
@@ -940,11 +983,9 @@ func (m *model) submitForm() tea.Cmd {
 		deps, d := m.deps, m.opts.Device
 		if installer.DirectInstall(d) {
 			username, password, n, source, asset := m.username, m.password, m.network, m.source, m.asset
+			downloaded := m.downloaded
 			n.MAC = m.currentMAC(n.Interface)
 			system := installer.SystemSettings{Language: m.opts.Text.Language, Timezone: m.timezone, NetworkPolicy: m.networkPolicy()}
-			if m.downloaded != nil {
-				asset = nil // Use the verified RAM file; never fetch the release again.
-			}
 			m.password = ""
 			return m.begin("direct", "op.prepare", func(ctx context.Context, report installer.Reporter) (any, error) {
 				var firstboot []byte
@@ -958,6 +999,9 @@ func (m *model) submitForm() tea.Cmd {
 					return nil, err
 				}
 				defer clear(firstboot)
+				if downloaded != nil {
+					return deps.directDownloaded(ctx, d, downloaded, firstboot, report)
+				}
 				return deps.direct(ctx, d, source, asset, firstboot, report)
 			})
 		}
@@ -999,6 +1043,19 @@ func (m *model) finishJob(r jobResult) tea.Cmd {
 	}
 	if r.err != nil {
 		switch r.kind {
+		case "upgrade-probe":
+			if m.opts.Command == "upgrade" {
+				if m.asset != nil {
+					m.goPage(assetsPage)
+				} else if m.source != "" {
+					m.goPage(localPage)
+				} else {
+					m.goPage(sourcePage)
+				}
+			} else {
+				m.goPage(reinstallModePage)
+			}
+			m.error("error.details", clean(r.err.Error()))
 		case "system-snapshot":
 			m.goPage(reinstallModePage)
 			m.error("error.details", clean(r.err.Error()))
@@ -1043,6 +1100,16 @@ func (m *model) finishJob(r jobResult) tea.Cmd {
 		}
 	} else {
 		switch r.kind {
+		case "upgrade-probe":
+			slots := r.data.(installer.SlotState)
+			m.upgradeSlots = &slots
+			m.goPage(upgradeReviewPage)
+		case "upgrade":
+			result := r.data.(installer.UpgradeResult)
+			m.upgradeResult = &result
+			m.access = result.Access
+			m.goPage(rebootPage)
+			m.message = m.readyMessage()
 		case "system-snapshot":
 			snapshot := r.data.(installer.SystemSnapshot)
 			if m.systemSnapshot != nil {
@@ -1215,7 +1282,24 @@ func (m *model) selectTarget(profile string) bool {
 	m.opts.Device = d
 	return true
 }
+func (m *model) startUpgradeProbe() tea.Cmd {
+	deps, d, img := m.deps, m.opts.Device, m.image
+	return m.begin("upgrade-probe", "op.upgrade_check", func(context.Context, installer.Reporter) (any, error) {
+		slots, err := deps.probeSlots("/", d)
+		if err != nil {
+			return nil, err
+		}
+		if err := installer.CheckUpgradeVersion(slots.CurrentVersion, img); err != nil {
+			return nil, err
+		}
+		return slots, nil
+	})
+}
+
 func (m *model) readyMessage() string {
+	if m.upgradeResult != nil {
+		return "done.upgrade"
+	}
 	if installer.DirectInstall(m.opts.Device) {
 		return "done.direct"
 	}

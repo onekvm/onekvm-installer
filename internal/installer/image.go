@@ -16,16 +16,21 @@ import (
 var trailerMagic = []byte("ONEKVM-IMG-META\x00")
 
 type Image struct {
-	NetworkPolicy bool   `json:"network_policy,omitempty"`
-	Profile       string `json:"profile"`
-	Media         string `json:"media"`
-	Machine       string `json:"machine"`
-	BuildID       string `json:"build_id"`
-	PayloadSize   int64  `json:"payload_size"`
-	PayloadSHA256 string `json:"payload_sha256"`
-	ImageSHA256   string `json:"image_sha256"`
-	BootStart     int64  `json:"boot_start"`
-	BootSectors   int64  `json:"boot_sectors"`
+	NetworkPolicy       bool   `json:"network_policy,omitempty"`
+	Profile             string `json:"profile"`
+	Media               string `json:"media"`
+	Machine             string `json:"machine"`
+	BuildID             string `json:"build_id"`
+	PayloadSize         int64  `json:"payload_size"`
+	PayloadSHA256       string `json:"payload_sha256"`
+	ImageSHA256         string `json:"image_sha256"`
+	PublisherFileSHA256 string `json:"publisher_file_sha256,omitempty"`
+	BootStart           int64  `json:"boot_start"`
+	BootSectors         int64  `json:"boot_sectors"`
+	RootStart           int64  `json:"root_start,omitempty"`
+	RootSectors         int64  `json:"root_sectors,omitempty"`
+	RootBytes           int64  `json:"root_bytes,omitempty"`
+	RootFSType          string `json:"root_fstype,omitempty"`
 }
 
 type imageStream struct {
@@ -157,12 +162,16 @@ func Verify(path, expected string, maxBytes int64, progress Progress) (Image, er
 // VerifyContext keeps hashing interruptible while a wizard download is checked.
 func VerifyContext(ctx context.Context, path, expected string, maxBytes int64, progress Progress) (Image, error) {
 	var zero Image
-	r, err := openImage(path, progress)
+	r, err := openPublisherInput(path)
 	if err != nil {
 		return zero, err
 	}
 	defer r.Close()
-	return VerifyStream(contextReader{ctx, r}, expected, maxBytes)
+	size, err := r.Stat()
+	if err != nil {
+		return zero, err
+	}
+	return readPublisherImage(ctx, WithProgress(r, size.Size(), progress), nil, expected, maxBytes, nil)
 }
 
 type contextReader struct {
@@ -203,52 +212,77 @@ func ReadImageMetadata(path string) (Image, error) {
 }
 
 func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
+	return verifyImageStream(r, expected, maxBytes, nil)
+}
+
+func verifyImageStream(r io.Reader, expected string, maxBytes int64, trust []byte) (Image, error) {
 	var zero Image
 	if maxBytes <= 0 {
 		maxBytes = 4 * 1024 * MiB
 	}
 	h := sha256.New()
-	tail := make([]byte, 0, 512)
-	buf := make([]byte, MiB)
+	keep := 512
+	if trust != nil {
+		keep += PublisherSector
+	}
+	buffer := make([]byte, MiB+keep)
+	tailSize := 0
 	var total int64
 	var header []byte
-	// Capture the SquashFS header during the same checksum scan.
+	// Capture the root image header (SquashFS or EROFS) during the same
+	// checksum scan.
 	var rootHeader []byte
 	var rootOffset int64
-	const proRootOffset = int64(291241984)
-	proRootHeader := make([]byte, 48)
-	var proRootBytes int
-	prefixZero := true
+	var rootBytes int
+	const (
+		proLegacyPrefix     = int64(22806528)
+		proLegacyRootOffset = int64(568832) * 512
+		proModernPrefix     = int64(40960) * 512
+		proModernRootOffset = int64(303104) * 512
+	)
+	proLegacyRootHeader := make([]byte, rootHeaderSize)
+	var proLegacyRootBytes int
+	proModernRootHeader := make([]byte, rootHeaderSize)
+	var proModernRootBytes int
+	legacyPrefixZero, modernPrefixZero := true, true
 	for {
+		buf := buffer[tailSize:]
 		n, readErr := io.ReadFull(r, buf)
 		if n > 0 {
 			if total == 0 && n >= 512 {
 				header = bytes.Clone(buf[:512])
 				rootOffset = int64(binary.LittleEndian.Uint32(header[470:474])) * 512
 			}
-			if rootOffset > 0 && total < rootOffset+48 && total+int64(n) > rootOffset {
+			if rootOffset > 0 && total < rootOffset+rootHeaderSize && total+int64(n) > rootOffset {
 				if rootHeader == nil {
-					rootHeader = make([]byte, 48)
+					rootHeader = make([]byte, rootHeaderSize)
 				}
-				start, end := max(total, rootOffset), min(total+int64(n), rootOffset+48)
-				copy(rootHeader[start-rootOffset:end-rootOffset], buf[start-total:end-total])
+				start, end := max(total, rootOffset), min(total+int64(n), rootOffset+rootHeaderSize)
+				rootBytes += copy(rootHeader[start-rootOffset:end-rootOffset], buf[start-total:end-total])
 			}
-			if total < proRootOffset+48 && total+int64(n) > proRootOffset {
-				start, end := max(total, proRootOffset), min(total+int64(n), proRootOffset+48)
-				proRootBytes += copy(proRootHeader[start-proRootOffset:end-proRootOffset], buf[start-total:end-total])
+			if total < proLegacyRootOffset+rootHeaderSize && total+int64(n) > proLegacyRootOffset {
+				start, end := max(total, proLegacyRootOffset), min(total+int64(n), proLegacyRootOffset+rootHeaderSize)
+				proLegacyRootBytes += copy(proLegacyRootHeader[start-proLegacyRootOffset:end-proLegacyRootOffset], buf[start-total:end-total])
 			}
-			if total < 22806528 {
-				prefixZero = prefixZero && allZero(buf[:min(int64(n), 22806528-total)])
+			if total < proModernRootOffset+rootHeaderSize && total+int64(n) > proModernRootOffset {
+				start, end := max(total, proModernRootOffset), min(total+int64(n), proModernRootOffset+rootHeaderSize)
+				proModernRootBytes += copy(proModernRootHeader[start-proModernRootOffset:end-proModernRootOffset], buf[start-total:end-total])
+			}
+			if total < proLegacyPrefix {
+				legacyPrefixZero = legacyPrefixZero && allZero(buf[:min(int64(n), proLegacyPrefix-total)])
+			}
+			if total < proModernPrefix {
+				modernPrefixZero = modernPrefixZero && allZero(buf[:min(int64(n), proModernPrefix-total)])
 			}
 			total += int64(n)
 			if total > maxBytes {
 				return zero, fmt.Errorf("image exceeds target capacity")
 			}
-			combined := append(tail, buf[:n]...)
-			if len(combined) > 512 {
-				h.Write(combined[:len(combined)-512])
+			combined := buffer[:tailSize+n]
+			if len(combined) > keep {
+				h.Write(combined[:len(combined)-keep])
 			}
-			tail = bytes.Clone(combined[max(0, len(combined)-512):])
+			tailSize = copy(buffer, combined[max(0, len(combined)-keep):])
 		}
 		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
 			break
@@ -256,6 +290,16 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 		if readErr != nil {
 			return zero, readErr
 		}
+	}
+	tail := buffer[:tailSize]
+	var publisher []byte
+	if trust != nil {
+		if len(tail) != keep || !bytes.Equal(tail[512:528], publisherMagic) {
+			return zero, fmt.Errorf("image publisher signature is missing; select a signed OneKVM image")
+		}
+		publisher = tail[512:]
+		tail = tail[:512]
+		total -= PublisherSector
 	}
 	info, err := parseMetadata(tail, total)
 	if err != nil {
@@ -271,15 +315,44 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 	if hex.EncodeToString(h.Sum(nil)) != info.ImageSHA256 {
 		return zero, fmt.Errorf("trailer SHA-256 mismatch")
 	}
+	if publisher != nil {
+		h.Write(tail[480:])
+		if err := verifyPublisher(publisher, total, h.Sum(nil), info.Profile, trust); err != nil {
+			return zero, err
+		}
+		h.Write(publisher)
+		info.PublisherFileSHA256 = hex.EncodeToString(h.Sum(nil))
+	}
 	if info.Profile == "pro-emmc" {
-		if !prefixZero || info.PayloadSize <= proRootOffset || info.PayloadSize > proRootOffset+128*MiB || proRootBytes != 48 || string(proRootHeader[:4]) != "hsqs" {
+		if legacyPrefixZero && info.PayloadSize > proLegacyRootOffset && info.PayloadSize <= proLegacyRootOffset+128*MiB {
+			fstype, used, ok := rootImageInfo(proLegacyRootHeader[:proLegacyRootBytes])
+			if !ok {
+				return zero, fmt.Errorf("unsupported Pro eMMC payload geometry")
+			}
+			if used < 4096 || used > uint64(info.PayloadSize-proLegacyRootOffset) {
+				return zero, fmt.Errorf("invalid root filesystem payload")
+			}
+			info.BootStart, info.BootSectors = 306688, 262144
+			info.RootStart = proLegacyRootOffset / 512
+			info.RootSectors = (info.PayloadSize - proLegacyRootOffset) / 512
+			info.RootBytes = int64(used)
+			info.RootFSType = fstype
+		} else if modernPrefixZero && info.PayloadSize > proModernRootOffset && info.PayloadSize <= proModernRootOffset+128*MiB {
+			fstype, used, ok := rootImageInfo(proModernRootHeader[:proModernRootBytes])
+			if !ok {
+				return zero, fmt.Errorf("unsupported Pro eMMC payload geometry")
+			}
+			if used < 4096 || used > uint64(info.PayloadSize-proModernRootOffset) {
+				return zero, fmt.Errorf("invalid root filesystem payload")
+			}
+			info.BootStart, info.BootSectors = 40960, 262144
+			info.RootStart = proModernRootOffset / 512
+			info.RootSectors = (info.PayloadSize - proModernRootOffset) / 512
+			info.RootBytes = int64(used)
+			info.RootFSType = fstype
+		} else {
 			return zero, fmt.Errorf("unsupported Pro eMMC payload geometry")
 		}
-		used := binary.LittleEndian.Uint64(proRootHeader[40:])
-		if used < 4096 || used > uint64(info.PayloadSize-proRootOffset) {
-			return zero, fmt.Errorf("invalid SquashFS payload")
-		}
-		info.BootStart, info.BootSectors = 306688, 262144
 	} else {
 		if len(header) != 512 {
 			return zero, fmt.Errorf("missing MBR")
@@ -289,16 +362,47 @@ func VerifyStream(r io.Reader, expected string, maxBytes int64) (Image, error) {
 			return zero, err
 		}
 		u32 := func(i int) uint32 { return binary.LittleEndian.Uint32(header[i:]) }
-		if len(rootHeader) != 48 || string(rootHeader[:4]) != "hsqs" || binary.LittleEndian.Uint64(rootHeader[40:]) < 4096 ||
-			binary.LittleEndian.Uint64(rootHeader[40:]) > uint64(u32(474))*512 {
-			return zero, fmt.Errorf("invalid SquashFS payload")
+		fstype, used, ok := rootImageInfo(rootHeader[:rootBytes])
+		if !ok || used < 4096 || used > uint64(u32(474))*512 {
+			return zero, fmt.Errorf("invalid root filesystem payload")
 		}
+		info.RootStart = int64(u32(470))
+		info.RootSectors = int64(u32(474))
+		info.RootBytes = int64(used)
+		info.RootFSType = fstype
 	}
 	return info, nil
 }
 
+// rootHeaderSize covers the SquashFS superblock and the EROFS superblock at
+// byte 1024.
+const rootHeaderSize = 1024 + 128
+
+// rootImageUsed returns the bytes used by a SquashFS or EROFS root image from
+// its header. Images stay below 4 GiB; EROFS 48-bit block counts are rejected.
+func rootImageUsed(h []byte) (uint64, bool) {
+	_, used, ok := rootImageInfo(h)
+	return used, ok
+}
+
+func rootImageInfo(h []byte) (string, uint64, bool) {
+	if len(h) >= 48 && string(h[:4]) == "hsqs" {
+		return "squashfs", binary.LittleEndian.Uint64(h[40:]), true
+	}
+	if len(h) < rootHeaderSize || binary.LittleEndian.Uint32(h[1024:]) != 0xE0F5E1E2 {
+		return "", 0, false
+	}
+	sb := h[1024:]
+	bits := sb[12]
+	if bits < 9 || bits > 16 || binary.LittleEndian.Uint32(sb[80:])&0x80 != 0 {
+		return "", 0, false
+	}
+	return "erofs", uint64(binary.LittleEndian.Uint32(sb[36:])) << bits, true
+}
+
 // A release carrier contains a boot filesystem sized for its files and a
-// SquashFS partition sized for its payload. Firstboot builds the final layout.
+// read-only root partition sized for its payload. Firstboot builds the final
+// layout.
 func sdGeometry(header []byte, payload int64, profile string) (int64, int64, error) {
 	if len(header) != 512 {
 		return 0, 0, fmt.Errorf("missing MBR")

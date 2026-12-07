@@ -3,10 +3,8 @@ package installer
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -34,55 +32,6 @@ func imageURLClient() *http.Client {
 	}}
 }
 
-func downloadImageURL(ctx context.Context, rawURL, destination string, maxBytes int64, progress Progress) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return err
-	}
-	request.Header.Set("User-Agent", "onekvm-installer/"+buildinfo.Version)
-	response, err := imageURLClient().Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("download: %s", response.Status)
-	}
-	if maxBytes <= 512 {
-		return fmt.Errorf("image URL exceeds available staging capacity")
-	}
-	if response.ContentLength > maxBytes {
-		return fmt.Errorf("image URL exceeds available staging capacity")
-	}
-
-	f, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	total := response.ContentLength
-	if total < 0 {
-		total = 0
-	}
-	n, copyErr := CopyProgress(f, io.LimitReader(response.Body, maxBytes+1), total, progress)
-	closeErr := f.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if n > maxBytes {
-		return fmt.Errorf("image URL exceeds available staging capacity")
-	}
-	if response.ContentLength >= 0 && n != response.ContentLength {
-		return fmt.Errorf("incomplete image download")
-	}
-	if n <= 512 {
-		return fmt.Errorf("image URL returned an empty or incomplete image")
-	}
-	return nil
-}
-
 // DownloadURL downloads and verifies a user-provided HTTP(S) image URL using
 // the same temporary ownership and target-capacity checks as a release asset.
 func DownloadURL(ctx context.Context, d Device, rawURL string, image *DownloadedImage, report Reporter) (err error) {
@@ -99,43 +48,51 @@ func DownloadURL(ctx context.Context, d Device, rawURL string, image *Downloaded
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	limit := min(d.Bytes, 4*1024*MiB)
-	parent, reserve, memoryField := d.DataMount, int64(256*MiB), "MemTotal"
-	if DirectInstall(d) {
-		parent, reserve, memoryField = "/run", RAMReserve, "MemAvailable"
-	}
-	if _, err = Memory(memoryField); err != nil {
-		return err
-	}
-	free, err := freeBytes(parent)
-	if err != nil {
-		return err
-	}
-	maxBytes := min(limit, free-reserve)
-	if maxBytes <= 512 {
-		return fmt.Errorf("image download needs more free space")
-	}
-	if err = image.create(parent, d); err != nil {
-		return err
+	if !DirectInstall(d) {
+		release, leaseErr := AcquireUserdataWriteLease("/")
+		if leaseErr != nil {
+			return leaseErr
+		}
+		defer func() {
+			if rErr := release(); err == nil && rErr != nil {
+				err = rErr
+			}
+		}()
 	}
 	defer func() {
 		if err != nil {
 			_ = image.Close()
 		}
 	}()
-	err = report("op.download", func(p Progress) error {
-		return downloadImageURL(ctx, validatedURL, image.Source, maxBytes, p)
+	return report("op.download", func(p Progress) error {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, validatedURL, nil)
+		if err != nil {
+			return err
+		}
+		request.Header.Set("User-Agent", "onekvm-installer/"+buildinfo.Version)
+		request.Header.Set("Accept-Encoding", "identity")
+		response, err := imageURLClient().Do(request)
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return fmt.Errorf("download: %s", response.Status)
+		}
+		// Select the profile from authenticated metadata, independent of URL.
+		if err := image.receive(ctx, d, response.Body, "", response.ContentLength, "", p); err != nil {
+			return err
+		}
+		if image.Image.Profile != d.Profile {
+			selected, err := ProbeTarget("/", d, image.Image.Profile)
+			if err != nil {
+				return err
+			}
+			if selected.DataMount != d.DataMount || !DirectInstall(selected) {
+				return fmt.Errorf("select the target before downloading this image")
+			}
+			image.device = selected
+		}
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	err = report("op.verify", func(p Progress) error {
-		// The profile is selected from the verified metadata after download.
-		image.Image, err = VerifyContext(ctx, image.Source, "", limit, p)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return ctx.Err()
 }

@@ -40,9 +40,14 @@ func (m Machine) validateInstalled(d installer.Device) error {
 		return fmt.Errorf("invalid Pro reinstallation disk")
 	}
 	if m.media == "emmc" {
-		media, start = "MMC", proBootStart
+		media = "MMC"
 		if disk != "/dev/mmcblk0" {
 			return fmt.Errorf("unsupported Pro eMMC reinstallation disk")
+		}
+		if d.BootStart == proModernBootStart {
+			start = proModernBootStart
+		} else {
+			start = proBootStart
 		}
 	}
 	if !d.Reinstall || d.Profile != m.Profile() || !d.Automatic || d.Disk != disk || d.Media != media || len(d.CID) != 32 ||
@@ -51,8 +56,14 @@ func (m Machine) validateInstalled(d installer.Device) error {
 		(d.DataType != "ext4" && d.DataType != "f2fs") {
 		return fmt.Errorf("unsupported Pro reinstallation target; select an image for the current boot medium")
 	}
-	if m.media == "emmc" && (d.BootSectors != proBootSectors || d.DataStart != proRootStart+2*262144) {
-		return fmt.Errorf("unsupported Pro eMMC A/B layout")
+	if m.media == "emmc" {
+		wantDataStart := proRootStart + 2*262144
+		if start == proModernBootStart {
+			wantDataStart = proModernRootStart + 2*262144
+		}
+		if d.BootSectors != proBootSectors || d.DataStart != wantDataStart {
+			return fmt.Errorf("unsupported Pro eMMC A/B layout")
+		}
 	}
 	return nil
 }

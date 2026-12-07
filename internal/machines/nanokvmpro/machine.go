@@ -12,8 +12,10 @@ import (
 
 const proPrefix = int64(22806528)
 const proBootStart = int64(306688)
+const proModernBootStart = int64(40960)
 const proBootSectors = int64(262144)
 const proRootStart = int64(568832)
+const proModernRootStart = int64(303104)
 const proSelector = int64(156958720)
 const proBackupKernel = int64(89915392)
 

@@ -6,10 +6,18 @@ import (
 )
 
 type directMachine interface {
-	InstallDirect(context.Context, Device, string, *ReleaseAsset, []byte, Reporter) (AccessInfo, error)
+	InstallDirect(context.Context, Device, string, *ReleaseAsset, *DownloadedImage, []byte, Reporter) (AccessInfo, error)
 }
 
 func InstallDirect(ctx context.Context, d Device, source string, asset *ReleaseAsset, firstboot []byte, report Reporter) (AccessInfo, error) {
+	return installDirect(ctx, d, source, asset, nil, firstboot, report)
+}
+
+func InstallDirectDownloaded(ctx context.Context, d Device, downloaded *DownloadedImage, firstboot []byte, report Reporter) (AccessInfo, error) {
+	return installDirect(ctx, d, "", nil, downloaded, firstboot, report)
+}
+
+func installDirect(ctx context.Context, d Device, source string, asset *ReleaseAsset, downloaded *DownloadedImage, firstboot []byte, report Reporter) (AccessInfo, error) {
 	machine, err := MachineFor(d.Profile)
 	if err != nil {
 		return AccessInfo{}, err
@@ -21,13 +29,13 @@ func InstallDirect(ctx context.Context, d Device, source string, asset *ReleaseA
 	if report == nil {
 		report = Report
 	}
-	return direct.InstallDirect(ctx, d, source, asset, firstboot, report)
+	return direct.InstallDirect(ctx, d, source, asset, downloaded, firstboot, report)
 }
 
 // GitHub filenames select a candidate; the payload metadata remains decisive.
 func ReleaseProfile(name string) string {
 	for _, m := range Machines() {
-		if m.MatchesImage(name) {
+		if m.MatchesImage(ImageAssetName(name)) {
 			return m.Profile()
 		}
 	}

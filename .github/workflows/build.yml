@@ -42,6 +42,14 @@ jobs:
           busybox sh -n onekvm.sh
           GOWORK=off GOFLAGS=-mod=vendor go test -count=1 -run TestBootstrapBusyBox ./internal/bootstrap
       - run: make package
+        env:
+          IMAGE_PUBLISHER_CERTS_PEM: ${{ vars.IMAGE_PUBLISHER_CERTS_PEM }}
+      - name: Require a provisioned image publisher for releases
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          IMAGE_PUBLISHER_CERTS_PEM: ${{ vars.IMAGE_PUBLISHER_CERTS_PEM }}
+        run: |
+          printf '%s\n' "$IMAGE_PUBLISHER_CERTS_PEM" | openssl x509 -noout -text | grep 'ASN1 OID: prime256v1'
       - name: Verify packages
         env:
           RELEASE_DIR: ${{ steps.version.outputs.directory }}

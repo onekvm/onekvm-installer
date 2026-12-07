@@ -33,12 +33,24 @@ func (Machine) PrepareReinstall(image, dir string, req installer.Request, p inst
 // Both factory installs and reinstalls boot this client as PID 1. Images only
 // supply the matching kernel, DTB and FIP; no image-embedded installer is needed.
 func prepareRecovery(dir string) error {
-	ramdisk, err := installer.RecoveryInitramfs()
+	path := filepath.Join(dir, "kernel.itb")
+	fit, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "kernel.itb")
-	fit, err := os.ReadFile(path)
+	var module []byte
+	if _, err = rewriteFITRamdisk(fit, func(native []byte) []byte {
+		module = installingOLEDModule(native)
+		return native
+	}); err != nil {
+		return err
+	}
+	var ramdisk []byte
+	if module == nil {
+		ramdisk, err = installer.RecoveryInitramfs()
+	} else {
+		ramdisk, err = installer.RecoveryInitramfsWithFiles(map[string][]byte{installingOLEDFile: module})
+	}
 	if err != nil {
 		return err
 	}

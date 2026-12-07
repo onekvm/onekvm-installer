@@ -52,7 +52,7 @@ func downloadDevice(t *testing.T) Device {
 }
 
 func TestDownloadImageChecksIntegrityAndMovesWithoutCopy(t *testing.T) {
-	source := fixtureImage(t)
+	source := signedFixture(t)
 	asset, calls := mockRelease(t, source)
 	d := downloadDevice(t)
 	image := &DownloadedImage{}
@@ -71,7 +71,7 @@ func TestDownloadImageChecksIntegrityAndMovesWithoutCopy(t *testing.T) {
 	if err := DownloadImage(context.Background(), d, *asset, image, report); err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 1 || !reflect.DeepEqual(operations, []string{"op.download", "op.verify"}) || image.Image.BuildID != "test-build" {
+	if *calls != 1 || !reflect.DeepEqual(operations, []string{"op.download"}) || image.Image.BuildID != "test-build" {
 		t.Fatal("download was not validated exactly once", operations, image.Image)
 	}
 	for _, operation := range operations {
@@ -106,7 +106,7 @@ func TestDownloadImageChecksIntegrityAndMovesWithoutCopy(t *testing.T) {
 }
 
 func TestDownloadImageRejectsInvalidAssetsAndCleansUp(t *testing.T) {
-	source := fixtureImage(t)
+	source := signedFixture(t)
 	for _, tc := range []struct {
 		name string
 		edit func(*ReleaseAsset, *Device)
@@ -134,8 +134,8 @@ func TestDownloadImageRejectsInvalidAssetsAndCleansUp(t *testing.T) {
 }
 
 func TestDownloadImageCancellationCleansUp(t *testing.T) {
-	source := fixtureImage(t)
-	for _, phase := range []string{"op.download", "op.verify"} {
+	source := signedFixture(t)
+	for _, phase := range []string{"op.download"} {
 		t.Run(phase, func(t *testing.T) {
 			asset, _ := mockRelease(t, source)
 			d := downloadDevice(t)

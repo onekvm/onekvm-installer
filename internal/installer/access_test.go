@@ -15,7 +15,7 @@ func TestPreparedAccessUsesStagedSettingsWithoutSecrets(t *testing.T) {
 		network Network
 	}{
 		{"operator", Network{Interface: "eth0", Mode: "dhcp", Hostname: "lab-kvm"}},
-		{"运维 ' operator", Network{Interface: "eth0", Mode: "static", Address: "10.100.99.107/24", Gateway: "10.100.99.1", DNS: []string{"1.1.1.1"}, Hostname: "lab-kvm"}},
+		{"运维 ' operator", Network{Interface: "eth0", Mode: "static", Address: "192.168.1.20/24", Gateway: "192.168.1.1", DNS: []string{"1.1.1.1"}, Hostname: "lab-kvm"}},
 		{`a'\'|$(test)"`, Network{Interface: "eth1", Mode: "dhcp"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

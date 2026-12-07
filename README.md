@@ -2,8 +2,8 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Install or reinstall OneKVM from the device. The installer downloads or checks
-a `.img`, collects first-boot settings, writes the matching storage, and
+Install, upgrade, or reinstall OneKVM from the device. The installer downloads or checks
+a `.img`, collects first-boot settings when installing fresh, writes the matching storage, and
 verifies the result. Languages: English, Simplified Chinese, and Traditional
 Chinese.
 
@@ -54,14 +54,14 @@ The device needs Linux and these commands: `curl`, `uname`, `mktemp`, `awk`,
    installation; disabling CPU, memory, storage or Linux blocks Next.
 3. Choose a signed GitHub image, HTTP(S) URL, or local file (`.img`, `.img.gz`, or `.img.xz`).
 4. Check the publisher signature, SHA-256, machine profile, and storage type.
-5. On an existing OneKVM system, keep the current settings or start fresh.
+5. On an existing OneKVM system, choose in-place upgrade (keep all data), keep system settings (reinstall), or fresh installation.
    A fresh install creates the administrator and sets the time zone.
 6. Set Ethernet and Wi-Fi on separate pages.
 7. Check the device and the selected image.
 8. Confirm the target disk.
 9. Write the image, verify it, then reboot now or later.
 
-The advanced page is shown only by `install --iam-pro` or `prepare --iam-pro`.
+The advanced page is shown only by `install --iam-pro`, `upgrade --iam-pro`, or `prepare --iam-pro`.
 It precedes image requests. Disabling Internet or image downloads requires a
 local image, including when `--url` was supplied. The bootstrap download has
 already happened before this page. No policy is applied to the running system.
@@ -88,16 +88,17 @@ The target disk is shown before it is erased. Writing clears that disk.
 Wi-Fi passwords are omitted from the confirmation page, JSON output, and the
 final access summary.
 
-### Reinstall
+### Upgrade and Reinstall
 
 | Mode | Result |
 | --- | --- |
-| Keep system settings | Keeps accounts, passwords, MFA, network, Wi-Fi, SSH public keys and their startup policy, video, USB, and time zone. Skips account and network setup. The image must be the same version or newer. |
-| Fresh installation | Sets up the account, time zone, and network again. |
+| Upgrade system (keep all data) | Writes the verified image into the inactive A/B slot and updates that slot's boot files, keeping the partition layout, system configuration, accounts, extensions, extension data, and personal files. Supports upgrading 0.1.0 and 0.2.0 systems (including legacy 32 MiB `/boot`, ext4 userdata, read-only userdata write leases, and automatic repair of legacy app-data/system directory permissions and 0.1.0 `config.json` null network lists). The target version must be the same or newer. |
+| Keep system settings | Rebuilds the disk while keeping accounts, passwords, MFA, network, Wi-Fi, SSH public keys and their startup policy, video, USB, and time zone. Skips account and network setup. The image must be the same version or newer. |
+| Fresh installation | Rebuilds the disk and sets up the account, time zone, and network again. |
 
-Both modes remove installed extensions, extension data, extension login
+Both reinstallation modes remove installed extensions, extension data, extension login
 bindings, and personal files. External files referenced by settings, such as
-custom certificates, are left in place.
+custom certificates, are left in place. In-place upgrade keeps all of them and leaves the active slot unchanged until reboot.
 
 ### Devices
 
@@ -136,11 +137,12 @@ The signed image works offline with the same publisher certificates. Old unsigne
 
 The whole decoded image must fit in staging. Direct SD installation stages in RAM. Other targets need space in userdata, then enough RAM for the complete image when installer Recovery starts. For `.img.xz`, use the `xz` command on the device or decompress on another machine and select the resulting signed `.img`.
 
-`install` and `prepare` accept an image URL. The file is downloaded to a
+`install`, `upgrade`, and `prepare` accept an image URL. The file is downloaded to a
 temporary directory and checked like a local image:
 
 ```sh
 ./onekvm-installer install --url https://mirror.example/onekvm-nanokvm.img
+./onekvm-installer upgrade --url https://mirror.example/onekvm-nanokvm.img
 ./onekvm-installer prepare --mirror https://mirror.example/onekvm-nanokvm.img
 ```
 

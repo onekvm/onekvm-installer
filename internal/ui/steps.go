@@ -37,6 +37,8 @@ func newTaskStatus(kind, label string, download bool) *taskStatus {
 		keys = []string{"op.prepare", "op.direct_check", "op.direct_write", "op.direct_config"}
 	case "arm":
 		keys = []string{"op.recheck", "op.boot_check", "op.boot_cleanup", "op.arm"}
+	case "upgrade":
+		keys = []string{"op.upgrade_check", "op.upgrade_perms", "op.upgrade_mark", "op.upgrade_rootfs", "op.upgrade_boot", "op.upgrade_switch"}
 	}
 	s := &taskStatus{label: label}
 	for _, key := range keys {

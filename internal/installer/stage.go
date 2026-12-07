@@ -89,6 +89,15 @@ func prepare(ctx context.Context, d Device, source string, asset *ReleaseAsset, 
 	if !SameDisk(d, current) {
 		return req, fmt.Errorf("storage changed since detection")
 	}
+	releaseLease, err := AcquireUserdataWriteLease("/")
+	if err != nil {
+		return req, err
+	}
+	defer func() {
+		if rErr := releaseLease(); err == nil && rErr != nil {
+			err = rErr
+		}
+	}()
 	original := source
 	if downloaded == nil {
 		downloaded = &DownloadedImage{}
@@ -341,15 +350,24 @@ func RequestHashes(req *Request, dir string, verify bool, progress Progress) err
 // Arm validates everything before replacing the stock boot files. Once cleanup
 // starts, userdata must be retained and only finishing this installation is
 // supported: the old boot files are deliberately not backed up.
-func Arm(d Device, report Reporter) (AccessInfo, error) {
+func Arm(d Device, report Reporter) (access AccessInfo, err error) {
 	if err := d.CanArm(); err != nil {
 		return AccessInfo{}, err
 	}
 	if report == nil {
 		report = Report
 	}
+	releaseLease, leaseErr := AcquireUserdataWriteLease("/")
+	if leaseErr != nil {
+		return AccessInfo{}, leaseErr
+	}
+	defer func() {
+		if rErr := releaseLease(); err == nil && rErr != nil {
+			err = rErr
+		}
+	}()
 	var req Request
-	err := report("Rechecking staged image and configuration", func(p Progress) error {
+	err = report("Rechecking staged image and configuration", func(p Progress) error {
 		var e error
 		req, e = LoadPrepared(d, p)
 		return e
@@ -360,7 +378,7 @@ func Arm(d Device, report Reporter) (AccessInfo, error) {
 	if req.State == "armed" {
 		return AccessInfo{}, fmt.Errorf("installation already armed; reboot to install")
 	}
-	access, err := preparedRequestAccess(StageDir(d), req)
+	access, err = preparedRequestAccess(StageDir(d), req)
 	if err != nil {
 		return AccessInfo{}, err
 	}

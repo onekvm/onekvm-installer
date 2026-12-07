@@ -15,7 +15,9 @@ import (
 
 func (m *model) finalMessage() string {
 	message := m.opts.Text.T(m.message)
-	if m.message == "done.reboot" && !installer.DirectInstall(m.opts.Device) {
+	if m.message == "done.reboot" && m.upgradeResult != nil {
+		message = m.opts.Text.T("done.upgrade.reboot")
+	} else if m.message == "done.reboot" && !installer.DirectInstall(m.opts.Device) {
 		if machine, err := installer.MachineFor(m.opts.Device.Profile); err == nil && machine.InstallationTime() > 0 {
 			minutes := int(machine.InstallationTime() / time.Minute)
 			message += "\n" + m.opts.Text.T("done.reboot.estimate", minutes)
@@ -24,7 +26,7 @@ func (m *model) finalMessage() string {
 	if m.message == "done.reboot" && installer.DirectInstall(m.opts.Device) {
 		message = m.opts.Text.T("done.direct.reboot")
 	}
-	if m.message == "done.reboot" || m.message == "done.armed" || m.message == "done.direct" {
+	if m.message == "done.reboot" || m.message == "done.armed" || m.message == "done.direct" || m.message == "done.upgrade" {
 		if access := m.accessMessage(); access != "" {
 			message += "\n\n" + access
 		}

@@ -246,7 +246,7 @@ func RootDevice(root string) string {
 			}
 			if mount.Type == "overlay" {
 				for _, lower := range mounts {
-					if lower.Path == "/mnt/.rofs" && (lower.Type == "squashfs" || lower.Type == "erofs") && ParentDisk(lower.Device) != "" {
+					if (lower.Path == "/mnt/.rofs" || lower.Path == "/rofs") && (lower.Type == "squashfs" || lower.Type == "erofs") && ParentDisk(lower.Device) != "" {
 						return lower.Device
 					}
 				}

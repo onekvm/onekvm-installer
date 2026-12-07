@@ -110,6 +110,24 @@ func (m *model) View() string {
 		hint = clean(m.opts.Catalog[d.Profile] + " · " + m.release.Tag)
 	case reinstallModePage:
 		title, hint = t("reinstall.title"), t("reinstall.help")
+	case upgradeReviewPage:
+		title = t("upgrade.review.title")
+		image := m.source
+		if m.asset != nil {
+			image = m.asset.Name
+		}
+		build := m.image.BuildID
+		if version, revision, ok := strings.Cut(m.image.BuildID, "-"+m.image.Machine+"-"); ok && version != "" && revision != "" {
+			build = "OneKVM " + version + " · " + revision
+		}
+		if m.upgradeSlots != nil {
+			current := m.upgradeSlots.CurrentBuild
+			if current == "" {
+				current = m.upgradeSlots.CurrentVersion
+			}
+			body = clean(t("upgrade.review.summary", image, build, current, m.upgradeSlots.CurrentSlot, m.upgradeSlots.TargetSlot, m.upgradeSlots.TargetDevice)) + "\n\n"
+		}
+		hint = t("upgrade.review.note")
 	case accountPage:
 		title, hint = t("account.title"), t("account.help")
 	case timezonePage:
@@ -189,7 +207,13 @@ func (m *model) View() string {
 	case rebootPage:
 		title = t("armed.title")
 		hint = t("armed.summary")
-		if installer.DirectInstall(d) {
+		if m.upgradeResult != nil {
+			title = t("upgrade.done.title")
+			hint = clean(t("upgrade.done.summary", m.upgradeResult.ToSlot, m.upgradeResult.BuildID, m.upgradeResult.FromSlot))
+			if fixed := m.upgradeResult.Permissions.Total(); fixed > 0 {
+				hint += "\n" + t("upgrade.done.perms", fixed)
+			}
+		} else if installer.DirectInstall(d) {
 			title = t("direct.title")
 			hint = t("direct.summary")
 		}

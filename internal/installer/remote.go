@@ -48,6 +48,17 @@ func DownloadURL(ctx context.Context, d Device, rawURL string, image *Downloaded
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	if !DirectInstall(d) {
+		release, leaseErr := AcquireUserdataWriteLease("/")
+		if leaseErr != nil {
+			return leaseErr
+		}
+		defer func() {
+			if rErr := release(); err == nil && rErr != nil {
+				err = rErr
+			}
+		}()
+	}
 	defer func() {
 		if err != nil {
 			_ = image.Close()

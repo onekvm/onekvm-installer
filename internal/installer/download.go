@@ -27,14 +27,30 @@ type DownloadedImage struct {
 // This lets Ctrl+C remove incomplete downloads without waiting for network I/O.
 func (image *DownloadedImage) Close() error {
 	image.mu.Lock()
-	defer image.mu.Unlock()
 	image.closed = true
-	if image.dir == "" {
+	dir := image.dir
+	image.mu.Unlock()
+	if dir == "" {
 		return nil
 	}
-	err := os.RemoveAll(image.dir)
+	var release func() error
+	if filepath.Dir(dir) != "/run" {
+		if r, err := AcquireUserdataWriteLease("/"); err == nil {
+			release = r
+		}
+	}
+	err := os.RemoveAll(dir)
+	if release != nil {
+		if rErr := release(); err == nil && rErr != nil {
+			err = rErr
+		}
+	}
 	if err == nil {
-		image.dir = ""
+		image.mu.Lock()
+		if image.dir == dir {
+			image.dir = ""
+		}
+		image.mu.Unlock()
 	}
 	return err
 }
@@ -72,6 +88,17 @@ func (image *DownloadedImage) moveTo(d Device, verified Image, destination strin
 }
 
 func DownloadImage(ctx context.Context, d Device, asset ReleaseAsset, image *DownloadedImage, report Reporter) (err error) {
+	if !DirectInstall(d) {
+		release, leaseErr := AcquireUserdataWriteLease("/")
+		if leaseErr != nil {
+			return leaseErr
+		}
+		defer func() {
+			if rErr := release(); err == nil && rErr != nil {
+				err = rErr
+			}
+		}()
+	}
 	defer func() {
 		if err != nil {
 			_ = image.Close()

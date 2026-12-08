@@ -372,7 +372,7 @@
   "risk.update.point.4": "若更新用戶端或檔案解析程式實際存在可利用的未知漏洞，且處理了能觸發該漏洞的輸入，才可能出現服務異常或其他安全影響；此處未確認特定漏洞。",
   "risk.extensions.title": "擴充功能目錄與套件下載",
   "risk.extensions.summary": "onekvm-extension-host / opkg / wget · 設定的套件來源",
-  "risk.extensions.targets": "預覽通道：\nhttps://pkg-dev.onekvm.org\nhttps://pkg-dev.sgp.onekvm.org\nhttps://pkg-dev.tyo.onekvm.org\n正式通道：\nhttps://pkg.onekvm.org\nhttps://pkg.sgp.onekvm.org\nhttps://pkg.tyo.onekvm.org\n僅使用所選映像檔通道的套件來源及設定的鏡像站；自訂來源依其設定的位址存取。",
+  "risk.extensions.targets": "套件來源：\nhttps://pkg.onekvm.org\nhttps://pkg.sgp.onekvm.org\nhttps://pkg.tyo.onekvm.org\n預覽通道使用 /preview/<version>/，正式通道使用 /<version>/；自訂來源依其設定的位址存取。",
   "risk.extensions.point.1": "套件來源和鏡像站可記錄來源 IP、目錄及套件請求和存取時間，記錄的用途可能未知。",
   "risk.extensions.point.2": "若安裝了不可信擴充功能，它可能濫用已獲授權限來讀取資料、存取網路或控制裝置；不能僅因安裝了擴充功能就認定其惡意。",
   "risk.extensions.point.3": "套件發布者或受信任簽署金鑰遭入侵，可能引入惡意套件；新增套件來源或金鑰會擴大信任範圍。",

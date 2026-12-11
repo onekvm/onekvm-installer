@@ -117,7 +117,7 @@ func (m Machine) InstallDirect(ctx context.Context, d installer.Device, source s
 			return err
 		}
 		defer os.Remove(mount)
-		if err = syscall.Mount(part, mount, "vfat", syscall.MS_NODEV|syscall.MS_NOSUID|syscall.MS_NOEXEC, ""); err != nil {
+		if err = syscall.Mount(part, mount, "vfat", syscall.MS_NODEV|syscall.MS_NOSUID|syscall.MS_NOEXEC, "fmask=0177,dmask=0077"); err != nil {
 			return err
 		}
 		mounted := true

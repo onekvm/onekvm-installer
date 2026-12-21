@@ -33,6 +33,10 @@ func fixtureImage(t *testing.T) string {
 }
 
 func fixtureImageWith(t *testing.T, root []byte) string {
+	return fixtureVersion(t, root, 1, 16)
+}
+
+func fixtureVersion(t *testing.T, root []byte, version uint16, sectors uint32) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "valid.img")
 	f, err := os.Create(path)
@@ -40,7 +44,7 @@ func fixtureImageWith(t *testing.T, root []byte) string {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	payload := int64((75776 + 16) * 512)
+	payload := int64((75776 + sectors) * 512)
 	if err = f.Truncate(payload); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +52,7 @@ func fixtureImageWith(t *testing.T, root []byte) string {
 	mbr[446] = 128
 	mbr[450] = 12
 	mbr[466] = 131
-	for offset, value := range map[int]uint32{440: 0x4f4b564d, 454: 1, 458: 73728, 470: 75776, 474: 16} {
+	for offset, value := range map[int]uint32{440: 0x4f4b564d, 454: 1, 458: 73728, 470: 75776, 474: sectors} {
 		binary.LittleEndian.PutUint32(mbr[offset:], value)
 	}
 	mbr[510] = 0x55
@@ -65,7 +69,7 @@ func fixtureImageWith(t *testing.T, root []byte) string {
 	}
 	meta := make([]byte, 480)
 	copy(meta, trailerMagic)
-	for offset, value := range map[int]uint16{16: 1, 18: 480, 32: 96, 164: 14} {
+	for offset, value := range map[int]uint16{16: version, 18: 480, 32: 96, 164: 14} {
 		binary.LittleEndian.PutUint16(meta[offset:], value)
 	}
 	meta[20] = 1
@@ -229,6 +233,22 @@ func TestSDCarrierGeometry(t *testing.T) {
 					t.Fatal("accepted extra payload")
 				}
 			})
+		}
+	}
+}
+
+func TestVerityPayload(t *testing.T) {
+	for _, header := range [][]byte{squashRoot(8189), erofsRoot(8192, 0)} {
+		for _, sectors := range []uint32{16, 40, 48} {
+			path := signFixture(t, fixtureVersion(t, header, 2, sectors), "nanokvm", testPublisher(t))
+			info, err := Verify(path, "nanokvm", 512*MiB, nil)
+			if sectors == 40 {
+				if err != nil || info.RootBytes != 5*4096 {
+					t.Fatalf("missing tree or parity: %+v %v", info, err)
+				}
+			} else if err == nil {
+				t.Fatalf("accepted wrong verity length: %d sectors", sectors)
+			}
 		}
 	}
 }

@@ -225,6 +225,21 @@ func DirectInstall(d Device) bool {
 // identity before root is mounted. Never infer it from /boot.
 func RootDisk(root string) string { return ParentDisk(RootDevice(root)) }
 
+// A OneKVM verity mapping stores data, the tree and FEC on a single partition.
+// An unknown or ambiguous mapping cannot identify the inactive slot safely.
+func verityRootDevice(root, device string) string {
+	sys := filepath.Join(root, "sys/class/block", filepath.Base(device))
+	slaves, err := os.ReadDir(filepath.Join(sys, "slaves"))
+	if err != nil || len(slaves) != 1 || ReadTrim(filepath.Join(sys, "dm/name")) != "onekvm-root" {
+		return ""
+	}
+	part := "/dev/" + slaves[0].Name()
+	if ParentDisk(part) == "" {
+		return ""
+	}
+	return part
+}
+
 func RootDevice(root string) string {
 	value := CmdlineValue(ReadTrim(filepath.Join(root, "proc/cmdline")), "root")
 	if disk := ParentDisk(value); disk != "" {
@@ -246,8 +261,14 @@ func RootDevice(root string) string {
 			}
 			if mount.Type == "overlay" {
 				for _, lower := range mounts {
-					if (lower.Path == "/mnt/.rofs" || lower.Path == "/rofs") && (lower.Type == "squashfs" || lower.Type == "erofs") && ParentDisk(lower.Device) != "" {
+					if (lower.Path != "/mnt/.rofs" && lower.Path != "/rofs") || (lower.Type != "squashfs" && lower.Type != "erofs") {
+						continue
+					}
+					if ParentDisk(lower.Device) != "" {
 						return lower.Device
+					}
+					if strings.HasPrefix(lower.Device, "/dev/dm-") {
+						return verityRootDevice(root, lower.Device)
 					}
 				}
 			}

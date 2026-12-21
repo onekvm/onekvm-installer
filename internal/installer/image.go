@@ -113,7 +113,7 @@ func parseMetadata(t []byte, size int64) (Image, error) {
 		return info, fmt.Errorf("missing OneKVM metadata; legacy/vendor images are rejected")
 	}
 	u16 := func(i int) uint16 { return binary.LittleEndian.Uint16(t[i:]) }
-	if u16(16) != 1 || u16(18) != 480 || u16(22)&^uint16(1) != 0 || u16(32) != 96 || u16(34) != 0 || u16(166) != 0 || !allZero(t[232:480]) {
+	if (u16(16) != 1 && u16(16) != 2) || u16(18) != 480 || u16(22)&^uint16(1) != 0 || u16(32) != 96 || u16(34) != 0 || u16(166) != 0 || !allZero(t[232:480]) {
 		return info, fmt.Errorf("unsupported metadata version, lengths or flags")
 	}
 	info.NetworkPolicy = u16(22)&1 != 0
@@ -370,6 +370,21 @@ func verifyImageStream(r io.Reader, expected string, maxBytes int64, trust []byt
 		info.RootSectors = int64(u32(474))
 		info.RootBytes = int64(used)
 		info.RootFSType = fstype
+	}
+	// V2 binds the complete filesystem, hash tree and RS(255,253) parity
+	// to the signed payload. A v1 reader must reject this before writing.
+	if binary.LittleEndian.Uint16(tail[16:]) == 2 {
+		blocks := (info.RootBytes + 4095) / 4096
+		protected := blocks
+		for blocks > 1 {
+			blocks = (blocks + 127) / 128
+			protected += blocks
+		}
+		length := (protected + 2*((protected+252)/253)) * 4096
+		if length != info.RootSectors*512 || info.RootStart*512+length != info.PayloadSize {
+			return zero, fmt.Errorf("invalid root filesystem payload")
+		}
+		info.RootBytes = length
 	}
 	return info, nil
 }

@@ -49,6 +49,17 @@ func TestProbeABSlotsSupports010And020Layouts(t *testing.T) {
 				t.Fatalf("unexpected slots: %+v", slots)
 			}
 
+			write("proc/mounts", "overlay / overlay rw 0 0\n/dev/dm-0 "+tc.rofsMount+" squashfs ro 0 0\n")
+			write("sys/class/block/dm-0/dm/name", "onekvm-root\n")
+			write("sys/class/block/dm-0/slaves/"+tc.rootPart+"/dev", "179:2\n")
+			if mapped, err := ProbeABSlots(root, d); err != nil || mapped.TargetDevice != tc.wantDev {
+				t.Fatalf("cannot resolve protected root: %+v %v", mapped, err)
+			}
+			write("sys/class/block/dm-0/slaves/mmcblk0p4/dev", "179:4\n")
+			if _, err := ProbeABSlots(root, d); err == nil {
+				t.Fatal("accepted ambiguous mapping")
+			}
+
 			// Reject when inactive slot is mounted.
 			write("proc/mounts", "overlay / overlay rw 0 0\n/dev/"+tc.rootPart+" "+tc.rofsMount+" squashfs ro 0 0\n"+tc.wantDev+" /mnt/other squashfs ro 0 0\n")
 			if _, err := ProbeABSlots(root, d); err == nil {

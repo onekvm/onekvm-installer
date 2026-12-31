@@ -3,6 +3,9 @@
 # Keep the entry point last so a piped script is read before opening the TUI.
 set -eu
 
+# Populated only when packaging the standalone NanoKVM preview.
+preview_image=
+
 fail() {
     printf 'OneKVM: %s\n' "$*" >&2
     exit 1
@@ -35,8 +38,16 @@ main() {
 
     command -v curl >/dev/null 2>&1 || fail 'Install curl, then try again.'
 
-    repository=${ONEKVM_INSTALLER_REPOSITORY:-onekvm/onekvm-installer}
-    release_url=${ONEKVM_INSTALLER_RELEASE_URL:-https://github.com/$repository/releases/latest/download}
+    if [ -n "$preview_image" ]; then
+        [ "$architecture" = riscv64 ] || fail 'NanoKVM Preview requires riscv64.'
+        release_url=${ONEKVM_INSTALLER_RELEASE_URL:-${preview_image%/*}/installer}
+        if [ "$#" -eq 0 ]; then
+            set -- install --url "$preview_image"
+        fi
+    else
+        repository=${ONEKVM_INSTALLER_REPOSITORY:-onekvm/onekvm-installer}
+        release_url=${ONEKVM_INSTALLER_RELEASE_URL:-https://github.com/$repository/releases/latest/download}
+    fi
     release_url=${release_url%/}
     case "$release_url" in
         https://*|http://*) ;;

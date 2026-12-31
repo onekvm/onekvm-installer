@@ -38,6 +38,16 @@ curl -fsSL onekvm.sh \
 
 设备需要 Linux，以及这些命令：`curl`、`uname`、`mktemp`、`awk`、`sha256sum`、`tar`、`chmod`、`rm`。
 
+### NanoKVM Public Preview r1
+
+如果 SG200x NanoKVM（`riscv64`）可以启动，请先备份数据，再通过 SSH 执行以下命令。预览版安装器会验证 `0.2.0-preview-r1` 镜像的签名，写入前会要求确认目标磁盘和数据保留方式。安装器 v0.1.8 无法识别该签名镜像格式。
+
+```sh
+curl -fsSL https://tmp-file.onekvm.org/nanokvm/preview-r1/installer/onekvm.sh | sh
+```
+
+如果设备无法启动，请保留原卡，将[预览版刷写包](https://tmp-file.onekvm.org/nanokvm/preview-r1/onekvm-nanokvm-0.2.0-preview-r1.zip)中的 IMG 写入备用 TF 卡。写入会清空所选卡。请断开全部供电后再换卡。
+
 ## 安装步骤
 
 1. 选择语言。
@@ -126,6 +136,14 @@ make check      # 运行格式、脚本检查、测试和 vet
 make release    # 构建 Linux riscv64 和 arm64 二进制
 make package    # 生成 dist/v<VERSION>/ 发布文件
 ```
+
+打包 RISC-V 预览版需要 OpenSSL 和用于验证 NanoKVM 预览镜像的 P-256 公钥证书。
+
+```sh
+make package-nanokvm-preview PREVIEW_CERT=/path/to/preview-publisher.cert.pem
+```
+
+将 `dist/nanokvm-preview/installer/` 中的文件发布到 `/nanokvm/preview-r1/installer/`。打包后的脚本在无参数时选择预览镜像，有参数时原样转交给安装器。
 
 交叉编译 NanoKVM：
 

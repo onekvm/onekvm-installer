@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/onekvm/onekvm-installer/internal/buildinfo"
 	"github.com/onekvm/onekvm-installer/internal/i18n"
 	"github.com/onekvm/onekvm-installer/internal/installer"
 )
@@ -111,6 +112,33 @@ func TestGitHubUsesLatestWithoutTagPrompt(t *testing.T) {
 	m.Update(cmd())
 	if m.page != assetsPage || len(m.assets) != 1 {
 		t.Fatal("did not show matching image list")
+	}
+}
+
+func TestPreviewStartsAtMatchingImageList(t *testing.T) {
+	m := testModel(t)
+	old := buildinfo.PreviewURL
+	t.Cleanup(func() { buildinfo.PreviewURL = old })
+	buildinfo.PreviewURL = "https://images.example.org/preview"
+	m.opts.Catalog = installer.Catalog{"nanokvm": buildinfo.PreviewURL}
+	m.deps.fetch = func(_ context.Context, repo, tag string) (installer.Release, error) {
+		if repo != buildinfo.PreviewURL || tag != "" {
+			t.Fatalf("unexpected preview source %s %s", repo, tag)
+		}
+		return installer.Release{Tag: "Public Preview", Assets: []installer.ReleaseAsset{
+			{Name: "onekvm-nanokvm-test.img"}, {Name: "onekvm-nanokvm-pro-sd-test.img"},
+		}}, nil
+	}
+	runJobs(m, m.startInstallationWizard())
+	if m.page != assetsPage || len(m.assets) != 1 || m.assets[0].Name != "onekvm-nanokvm-test.img" {
+		t.Fatal("expected the matching preview", m.page, m.assets)
+	}
+	m.deps.fetch = func(context.Context, string, string) (installer.Release, error) {
+		return installer.Release{}, nil
+	}
+	runJobs(m, m.startInstallationWizard())
+	if m.page != sourcePage || m.errKey != "error.assets" || !strings.Contains(ansi.Strip(m.View()), "Public Preview") {
+		t.Fatal("missing preview should offer another source", m.View())
 	}
 }
 

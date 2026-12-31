@@ -33,6 +33,16 @@ jobs:
           fi
           printf 'directory=dist/v%s\n' "$version" >> "$GITHUB_OUTPUT"
       - run: make check
+      - name: Check public preview packaging
+        run: |
+          for arch in riscv64 arm64; do
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+              -subj "/CN=Preview test $arch" -keyout /dev/null -out "$RUNNER_TEMP/$arch.pem"
+          done
+          make package-preview PREVIEW_CERT_RISCV64="$RUNNER_TEMP/riscv64.pem" PREVIEW_CERT_ARM64="$RUNNER_TEMP/arm64.pem"
+          (cd dist/preview && sha256sum -c SHA256SUMS)
+          test -x dist/preview/onekvm-installer-*-linux-riscv64
+          test -x dist/preview/onekvm-installer-*-linux-arm64
       - name: Check bootstrap with BusyBox
         run: |
           if ! command -v busybox >/dev/null 2>&1; then

@@ -236,7 +236,7 @@ func execute(ctx context.Context, args []string) error {
 	if name != "inspect" && name != "releases" && name != "prepare" && name != "install" && name != "arm" && name != "upgrade" {
 		return fmt.Errorf("unknown command %q", name)
 	}
-	catalog, err := installer.LoadCatalog(*catalogPath)
+	catalog, err := installer.LoadCatalog(*catalogPath, *tag)
 	if err != nil {
 		return err
 	}

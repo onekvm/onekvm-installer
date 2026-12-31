@@ -77,7 +77,7 @@ func (m Machine) ValidateTarget(d installer.Device) error {
 func (Machine) MatchesImage(name string) bool {
 	name = strings.ToLower(name)
 	return strings.HasSuffix(name, ".img") && strings.Contains(name, "nanokvm") &&
-		!strings.Contains(name, "pro") && !strings.Contains(name, "emmc")
+		!strings.Contains(name, "pro") && !strings.Contains(name, "emmc") && !strings.Contains(name, "nanokvm-go")
 }
 
 func (Machine) ExtractBootstrap(image, destination string, progress installer.Progress) error {

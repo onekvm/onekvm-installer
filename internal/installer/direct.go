@@ -32,7 +32,7 @@ func installDirect(ctx context.Context, d Device, source string, asset *ReleaseA
 	return direct.InstallDirect(ctx, d, source, asset, downloaded, firstboot, report)
 }
 
-// GitHub filenames select a candidate; the payload metadata remains decisive.
+// Release filenames select a candidate. Signed metadata verifies the target.
 func ReleaseProfile(name string) string {
 	for _, m := range Machines() {
 		if m.MatchesImage(ImageAssetName(name)) {

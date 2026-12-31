@@ -8,6 +8,8 @@
   "help.finish": "Enter/esc 離開",
   "source.title": "選擇映像檔來源",
   "source.github": "GitHub Release",
+  "source.preview": "公開預覽版",
+  "op.preview": "正在尋找此裝置的最新預覽版",
   "source.github.desc": "為目前裝置下載對應的映像檔",
   "source.local": "本機映像檔",
   "source.local.desc": "選擇 OneKVM .img 映像檔",

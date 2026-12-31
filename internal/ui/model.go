@@ -270,6 +270,9 @@ func (m *model) startInstallationWizard() tea.Cmd {
 			m.goPage(localPage)
 		} else {
 			m.goPage(sourcePage)
+			if installer.IsPreview(m.opts.Catalog[m.opts.Device.Profile]) {
+				return m.selectItem()
+			}
 		}
 	}
 	return textinput.Blink
@@ -390,7 +393,11 @@ func (m *model) rebuildMenu(selected int) {
 		add("zh", "language.zh", "language.zh.desc")
 		add("zh-TW", "language.zh-TW", "language.zh-TW.desc")
 	case sourcePage:
-		add("github", "source.github", "source.github.desc")
+		if installer.IsPreview(m.opts.Catalog[m.opts.Device.Profile]) {
+			add("preview", "source.preview", "source.github.desc")
+		} else {
+			add("github", "source.github", "source.github.desc")
+		}
 		add("local", "source.local", "source.local.desc")
 		add("remote", "source.remote", "source.remote.desc")
 	case issuesPage:
@@ -749,7 +756,7 @@ func (m *model) selectItem() tea.Cmd {
 			m.error("error.repository", opts.Device.Profile)
 			return nil
 		}
-		return m.begin("github", "op.github", func(ctx context.Context, _ installer.Reporter) (any, error) {
+		return m.begin(item.id, "op."+item.id, func(ctx context.Context, _ installer.Reporter) (any, error) {
 			return deps.fetch(ctx, repo, opts.Tag) // Empty tag resolves to latest, without another prompt.
 		})
 	case assetsPage:
@@ -1070,7 +1077,7 @@ func (m *model) finishJob(r jobResult) tea.Cmd {
 			m.checks, _ = r.data.(installer.CheckResult)
 			m.checkErr = r.err
 			m.goPage(issuesPage)
-		case "github":
+		case "github", "preview":
 			m.goPage(sourcePage)
 			m.error("error.details", clean(r.err.Error()))
 		case "download":
@@ -1137,7 +1144,7 @@ func (m *model) finishJob(r jobResult) tea.Cmd {
 			} else {
 				return m.afterChecks()
 			}
-		case "github":
+		case "github", "preview":
 			m.release = r.data.(installer.Release)
 			m.assets = installer.CandidateImages(m.release, m.opts.Device.Profile)
 			if len(m.assets) == 0 {

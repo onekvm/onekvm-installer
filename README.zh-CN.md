@@ -38,15 +38,17 @@ curl -fsSL onekvm.sh \
 
 设备需要 Linux，以及这些命令：`curl`、`uname`、`mktemp`、`awk`、`sha256sum`、`tar`、`chmod`、`rm`。
 
-### NanoKVM Public Preview r1
+### Public Preview
 
-如果 SG200x NanoKVM（`riscv64`）可以启动，请先备份数据，再通过 SSH 执行以下命令。预览版安装器会验证 `0.2.0-preview-r1` 镜像的签名，写入前会要求确认目标磁盘和数据保留方式。安装器 v0.1.8 无法识别该签名镜像格式。
+设备能启动时，请先备份数据，再通过 SSH 执行以下命令。
 
 ```sh
-curl -fsSL https://tmp-file.onekvm.org/nanokvm/preview-r1/installer/onekvm.sh | sh
+curl -fsSL https://tmp-file.onekvm.org/nanokvm/preview/onekvm.sh | sh
 ```
 
-如果设备无法启动，请保留原卡，将[预览版刷写包](https://tmp-file.onekvm.org/nanokvm/preview-r1/onekvm-nanokvm-0.2.0-preview-r1.zip)中的 IMG 写入备用 TF 卡。写入会清空所选卡。请断开全部供电后再换卡。
+安装器会查找当前设备的最新预览镜像，支持 SG200x NanoKVM（`riscv64`）和 NanoKVM Pro Desk（`arm64`）。Pro Desk 同时提供 SD 和 eMMC 镜像时，请选择要写入的介质。没有对应镜像时，可以指定匹配的签名镜像，或等待该机型发布预览版。安装器会验证镜像并在写入前要求确认。
+
+指定版本可用 `install --url <签名镜像地址>`。无法开机的设备不能运行此脚本。使用 SD 卡安装时，请保留原卡，将对应机型的 IMG 写到备用卡。写入会清空所选卡，换卡前请断开全部供电。
 
 ## 安装步骤
 
@@ -137,13 +139,23 @@ make release    # 构建 Linux riscv64 和 arm64 二进制
 make package    # 生成 dist/v<VERSION>/ 发布文件
 ```
 
-打包 RISC-V 预览版需要 OpenSSL 和用于验证 NanoKVM 预览镜像的 P-256 公钥证书。
+### 发布预览版
+
+使用 OpenSSL 和各架构对应的 P-256 公钥证书打包两个架构的安装器。通过 `PREVIEW_VERSION` 单独指定安装器版本，默认在安装器版本后加 `-preview`。
 
 ```sh
-make package-nanokvm-preview PREVIEW_CERT=/path/to/preview-publisher.cert.pem
+make package-preview \
+  PREVIEW_CERT_RISCV64=/path/to/nanokvm.cert.pem \
+  PREVIEW_CERT_ARM64=/path/to/nanokvm-pro.cert.pem
 ```
 
-将 `dist/nanokvm-preview/installer/` 中的文件发布到 `/nanokvm/preview-r1/installer/`。打包后的脚本在无参数时选择预览镜像，有参数时原样转交给安装器。
+将 `dist/preview/` 中的文件发布到 `PREVIEW_URL`，默认为 `https://tmp-file.onekvm.org/nanokvm/preview`。单独维护 `latest.json`，不要把它加入安装器校验清单。更新某个机型时，先将签名镜像上传到同一主机带版本号的 HTTPS 地址。使用线上最新的索引副本，首次发布时可从空目录开始。`IMAGE` 指向本地签名文件，`IMAGE_URL` 是该文件的公开地址，文件名必须一致。
+
+```sh
+python3 scripts/preview-index.py latest.json pro-sd "$IMAGE" "$IMAGE_URL"
+```
+
+原子替换站点上的 `latest.json` 并刷新缓存。索引按 `nanokvm`、`pro-sd` 和 `pro-emmc` 分别记录镜像的 `url`、字节数 `size` 和 `sha256`。未发布的目标可以省略，更新时保留其他目标的条目。签名密钥不变且镜像格式兼容时，无需重编安装器。显式指定 `--image` 或 `--url` 会跳过索引，指定 `--tag` 或 `--catalog` 会使用 GitHub。
 
 交叉编译 NanoKVM：
 

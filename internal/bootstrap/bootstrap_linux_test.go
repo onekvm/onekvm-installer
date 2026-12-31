@@ -132,14 +132,14 @@ func TestPublicPreviewPackage(t *testing.T) {
 		}
 	}
 	dist := filepath.Join(root, "dist")
-	if err := os.MkdirAll(filepath.Join(dist, "preview-bin"), 0700); err != nil {
+	if err := os.MkdirAll(dist, 0700); err != nil {
 		t.Fatal(err)
 	}
 	files := make(map[string][]byte)
 	for _, arch := range []string{"riscv64", "arm64"} {
 		data := []byte("#!/bin/sh\necho arch=" + arch + "\n" + fixtureBinary)
 		files["/onekvm-installer-1.2.3-preview-linux-"+arch] = data
-		if err := os.WriteFile(filepath.Join(dist, "preview-bin", "onekvm-installer-linux-"+arch), data, 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(dist, "onekvm-installer-linux-"+arch), data, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}

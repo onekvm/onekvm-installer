@@ -15,7 +15,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/onekvm/onekvm-installer/internal/buildinfo"
 	"github.com/onekvm/onekvm-installer/internal/i18n"
 	"github.com/onekvm/onekvm-installer/internal/installer"
 )
@@ -115,30 +114,30 @@ func TestGitHubUsesLatestWithoutTagPrompt(t *testing.T) {
 	}
 }
 
-func TestPreviewStartsAtMatchingImageList(t *testing.T) {
+func TestReleasePickerShowsStableAndPreviewTogether(t *testing.T) {
 	m := testModel(t)
-	old := buildinfo.PreviewURL
-	t.Cleanup(func() { buildinfo.PreviewURL = old })
-	buildinfo.PreviewURL = "https://images.example.org/preview"
-	m.opts.Catalog = installer.Catalog{"nanokvm": buildinfo.PreviewURL}
 	m.deps.fetch = func(_ context.Context, repo, tag string) (installer.Release, error) {
-		if repo != buildinfo.PreviewURL || tag != "" {
+		if repo != installer.DefaultCatalog["nanokvm"] || tag != "" {
 			t.Fatalf("unexpected preview source %s %s", repo, tag)
 		}
-		return installer.Release{Tag: "Public Preview", Assets: []installer.ReleaseAsset{
-			{Name: "onekvm-nanokvm-test.img"}, {Name: "onekvm-nanokvm-pro-sd-test.img"},
+		return installer.Release{Assets: []installer.ReleaseAsset{
+			{Name: "onekvm-nanokvm-1.img", Channel: installer.ChannelStable, ReleaseTag: "v1"},
+			{Name: "onekvm-nanokvm-2.img", Channel: installer.ChannelPreview, ReleaseTag: "v2-preview"},
+			{Name: "onekvm-nanokvm-pro-sd-test.img"},
 		}}, nil
 	}
-	runJobs(m, m.startInstallationWizard())
-	if m.page != assetsPage || len(m.assets) != 1 || m.assets[0].Name != "onekvm-nanokvm-test.img" {
-		t.Fatal("expected the matching preview", m.page, m.assets)
+	runJobs(m, m.selectItem())
+	view := ansi.Strip(m.View())
+	if m.page != assetsPage || len(m.assets) != 2 || !strings.Contains(view, "Stable") || !strings.Contains(view, "Public Preview") {
+		t.Fatal("expected both channels for SG200x", view)
 	}
 	m.deps.fetch = func(context.Context, string, string) (installer.Release, error) {
 		return installer.Release{}, nil
 	}
-	runJobs(m, m.startInstallationWizard())
-	if m.page != sourcePage || m.errKey != "error.assets" || !strings.Contains(ansi.Strip(m.View()), "Public Preview") {
-		t.Fatal("missing preview should offer another source", m.View())
+	m.goPage(sourcePage)
+	runJobs(m, m.selectItem())
+	if m.page != sourcePage || m.errKey != "error.assets" {
+		t.Fatal("missing images should offer another source", m.View())
 	}
 }
 

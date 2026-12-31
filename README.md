@@ -46,24 +46,21 @@ curl -fsSL onekvm.sh \
 The device needs Linux and these commands: `curl`, `uname`, `mktemp`, `awk`,
 `sha256sum`, `tar`, `chmod`, and `rm`.
 
-### Public Preview
+### Stable and Public Preview images
 
-On a running device, back up your data and run this command over SSH.
+Back up your data before installation. In **GitHub Release**, choose a
+**Stable** or **Public Preview** image for the device. On Pro Desk, also
+check whether the image targets SD or eMMC. The installer verifies the
+publisher signature and asks for confirmation before writing.
 
-```sh
-curl -fsSL https://tmp-file.onekvm.org/nanokvm/preview/onekvm.sh | sh
-```
+The same installer lists both channels. Use `--tag latest` for the latest
+stable GitHub release alone or `--tag <tag>` for a specific release. An
+explicit `--catalog` uses only the selected GitHub repositories. A local
+`--image` or an explicit `--url` skips release discovery.
 
-The installer checks the latest preview for your device. It supports SG200x
-NanoKVM (`riscv64`) and NanoKVM Pro Desk (`arm64`). Choose SD or eMMC on Pro
-Desk when both images are available. If a target is missing, use a matching
-signed image or wait for its preview. The installer verifies the image and
-asks for confirmation before writing.
-
-Use `install --url <signed-image-url>` to select a particular build. A device
-that cannot boot cannot run the script. For an SD installation, keep the
-original card and write a matching IMG to a spare card. This erases the
-selected card. Disconnect all power sources before swapping cards.
+If the device cannot boot, keep the original SD card and write a matching
+IMG to a spare card. Writing erases the selected card. Disconnect all power
+sources before swapping cards.
 
 ## Installer steps
 
@@ -146,7 +143,7 @@ custom certificates, are left in place. In-place upgrade keeps all of them and l
 ./onekvm-installer inspect
 ./onekvm-installer network --interface eth0
 ./onekvm-installer releases
-./onekvm-installer releases --profile nanokvm --tag v0.1.0
+./onekvm-installer releases --profile nanokvm --tag latest
 ./onekvm-installer verify --image /data/OneKVM.img --profile nanokvm
 ./onekvm-installer solution --image /data/OneKVM.img
 ./onekvm-installer solution --image /data/OneKVM.img --json
@@ -195,35 +192,45 @@ make release    # Build Linux riscv64 and arm64 binaries
 make package    # Create dist/v<VERSION>/ release assets
 ```
 
-### Publishing the preview channel
+### Publishing images
 
-Build both installers with OpenSSL and the public P-256 certificate for each
-architecture. Set `PREVIEW_VERSION` to version the installer independently of
-the images. The default is the installer version with a `-preview` suffix.
+Publish a signed image as a GitHub prerelease. Use a tag with a `preview`
+component such as `0.2.0-preview-r2`, or include **Public Preview** in the
+release title. The installer checks up to 100 recent releases and selects
+the most recently published preview for each of `nanokvm`, `pro-sd` and
+`pro-emmc`. Drafts and unrelated prereleases are excluded. The stable
+choice follows GitHub's latest release. The `releases` command reports
+`channel` and, for GitHub assets, `release_tag` on each image.
 
-```sh
-make package-preview \
-  PREVIEW_CERT_RISCV64=/path/to/nanokvm.cert.pem \
-  PREVIEW_CERT_ARM64=/path/to/nanokvm-pro.cert.pem
-```
-
-Publish the files in `dist/preview/` to `PREVIEW_URL` (default
-`https://tmp-file.onekvm.org/nanokvm/preview`). Keep `latest.json` separate
-from the installer checksums. To advance one target, upload its signed image
-at a versioned HTTPS URL on the same host. Start from the current index
-(or a new file for the first release). Use the local signed file for
-`IMAGE` and its public URL for `IMAGE_URL`. The filenames must match.
+If a target has no GitHub preview or the GitHub API is unavailable, the
+installer also checks [the preview index](https://tmp-file.onekvm.org/nanokvm/preview/latest.json).
+To update one entry, start with the current index. Set `IMAGE` to the
+signed file and `IMAGE_URL` to its versioned HTTPS URL on the same host.
+Use the same filename and replace the index atomically after upload.
 
 ```sh
 python3 scripts/preview-index.py latest.json pro-sd "$IMAGE" "$IMAGE_URL"
 ```
 
-Replace the server's `latest.json` atomically and revalidate its cache. The
-index maps `nanokvm`, `pro-sd` and `pro-emmc` to each image's `url`, byte
-`size` and `sha256`. Omit unpublished targets. Existing entries for other
-targets stay in place. Image updates with the same signing key and compatible
-format do not require a new installer. Explicit `--image` and `--url` skip
-the index. An explicit `--tag` or `--catalog` selects GitHub.
+### Packaging the installer
+
+Use OpenSSL and public P-256 certificates. Each architecture trusts its
+configured preview publisher in addition to the common publishers in
+`IMAGE_PUBLISHER_CERTS_PEM`. A configured device trust file or explicit
+`ONEKVM_IMAGE_TRUST` takes precedence over the embedded certificates.
+
+```sh
+make package \
+  PREVIEW_CERT_RISCV64=/path/to/nanokvm.cert.pem \
+  PREVIEW_CERT_ARM64=/path/to/nanokvm-pro.cert.pem
+```
+
+For GitHub Actions, set both repository variables `PREVIEW_CERT_RISCV64_PEM`
+and `PREVIEW_CERT_ARM64_PEM` to the public PEM contents. Keep private keys
+out of the build. The optional `make package-preview` target takes the same
+certificate paths and also puts identical binaries in `dist/preview/` with
+a mirror bootstrap script. Image releases using the same keys and format
+do not require a new installer.
 
 Cross-build for NanoKVM:
 

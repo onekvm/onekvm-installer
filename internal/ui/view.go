@@ -107,7 +107,7 @@ func (m *model) View() string {
 		title = t("remote.title")
 	case assetsPage:
 		title = t("assets.title")
-		hint = clean(m.opts.Catalog[d.Profile] + " · " + m.release.Tag)
+		hint = clean(m.opts.Catalog[d.Profile])
 	case reinstallModePage:
 		title, hint = t("reinstall.title"), t("reinstall.help")
 	case upgradeReviewPage:

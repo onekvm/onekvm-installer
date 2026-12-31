@@ -7,11 +7,9 @@ case "$version" in
 esac
 case "${2:-release}" in
     release)
-        binaries=dist
         destination="dist/v${version}"
         ;;
     preview)
-        binaries=dist/preview-bin
         destination=dist/preview
         case "${PREVIEW_URL:-}" in
             *[!a-zA-Z0-9.:/_-]*|*/|*///*) echo 'Invalid preview channel URL' >&2; exit 1 ;;
@@ -40,7 +38,7 @@ done <"$staging/licenses.list"
 
 for architecture in riscv64 arm64; do
     name="onekvm-installer-${version}-linux-${architecture}"
-    install -m0755 "$binaries/onekvm-installer-linux-${architecture}" "$destination/$name"
+    install -m0755 "dist/onekvm-installer-linux-${architecture}" "$destination/$name"
 done
 
 if [ "${2:-release}" = preview ]; then

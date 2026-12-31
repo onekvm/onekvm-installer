@@ -27,6 +27,9 @@ func previewFixture(t *testing.T, index *string) {
 	t.Cleanup(func() { buildinfo.PreviewURL, http.DefaultTransport = oldURL, oldTransport })
 	buildinfo.PreviewURL = previewBase
 	http.DefaultTransport = previewTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "api.github.com" {
+			return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: http.NoBody}, nil
+		}
 		if r.Header.Get("Authorization") != "" {
 			t.Fatal("sent GitHub token to preview host")
 		}
@@ -48,7 +51,7 @@ func TestPreviewUpdatesPerTarget(t *testing.T) {
 	var index string
 	previewFixture(t, &index)
 	t.Setenv("GITHUB_TOKEN", "test")
-	catalog, err := installer.LoadCatalog("", "")
+	catalog, err := installer.LoadCatalog("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +60,7 @@ func TestPreviewUpdatesPerTarget(t *testing.T) {
 		index = fmt.Sprintf(`{"nanokvm":%s,"pro-sd":%s,"pro-emmc":%s}`,
 			previewEntry(name), previewEntry("onekvm-nanokvm-pro-sd-a.img.xz"), previewEntry("onekvm-nanokvm-pro-emmc-b.img"))
 		for profile, repo := range catalog {
-			if repo != previewBase {
+			if repo != installer.DefaultCatalog[profile] {
 				t.Fatalf("unexpected %s source %q", profile, repo)
 			}
 			rel, err := installer.FetchRelease(context.Background(), repo, "")
@@ -105,14 +108,14 @@ func TestPreviewRejectsUnexpectedAssets(t *testing.T) {
 		previewEntry("onekvm-nanokvm.zip"),
 	} {
 		index = `{"nanokvm":` + bad + "}"
-		if _, err := installer.FetchRelease(context.Background(), previewBase, ""); err == nil {
+		if _, err := installer.FetchRelease(context.Background(), installer.DefaultCatalog["nanokvm"], ""); err == nil || !strings.Contains(err.Error(), "public preview") {
 			t.Fatal("invalid entry accepted", bad)
 		}
 	}
 	index = "{}"
-	rel, err := installer.FetchRelease(context.Background(), previewBase, "")
-	if err != nil || len(rel.Assets) != 0 {
-		t.Fatal("missing images must not fall back to another source", rel, err)
+	rel, _ := installer.FetchRelease(context.Background(), installer.DefaultCatalog["nanokvm"], "")
+	if len(rel.Assets) != 0 {
+		t.Fatal("missing images must not fall back to another source", rel)
 	}
 	// A GitHub asset cannot opt into the preview download origin.
 	if _, err := installer.OpenReleaseStream(context.Background(), installer.ReleaseAsset{URL: previewBase + "/images/other.img"}); err == nil {
@@ -126,16 +129,16 @@ func TestExplicitGitHubSourcesOverridePreview(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"nanokvm":"owner/images"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	custom, err := installer.LoadCatalog(path, "")
+	custom, err := installer.LoadCatalog(path)
 	if err != nil || custom["nanokvm"] != "owner/images" {
 		t.Fatal(custom, err)
 	}
-	tagged, err := installer.LoadCatalog("", "v1")
+	tagged, err := installer.LoadCatalog("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for profile, repo := range tagged {
-		if repo != installer.DefaultCatalog[profile] {
+		if repo != installer.DefaultCatalog[profile] || installer.DiscoverChannels(repo, "v1") {
 			t.Fatal("explicit GitHub tag ignored", profile, repo)
 		}
 	}

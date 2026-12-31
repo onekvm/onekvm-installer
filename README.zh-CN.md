@@ -38,17 +38,13 @@ curl -fsSL onekvm.sh \
 
 设备需要 Linux，以及这些命令：`curl`、`uname`、`mktemp`、`awk`、`sha256sum`、`tar`、`chmod`、`rm`。
 
-### Public Preview
+### 正式版与公开预览版
 
-设备能启动时，请先备份数据，再通过 SSH 执行以下命令。
+安装前请备份数据。在 **GitHub Release** 中选择适用于当前设备的**正式版**或**公开预览版**镜像。Pro Desk 还要核对目标介质是 SD 还是 eMMC。安装器会验证发布者签名，写入前会要求确认。
 
-```sh
-curl -fsSL https://tmp-file.onekvm.org/nanokvm/preview/onekvm.sh | sh
-```
+两种版本共用上面的安装命令。指定 `--tag latest` 只查最新正式版，`--tag <标签>` 只查对应的 GitHub 版本。指定 `--catalog` 时只查询选定的 GitHub 仓库。指定本地文件 `--image` 或镜像地址 `--url` 时跳过版本查找。
 
-安装器会查找当前设备的最新预览镜像，支持 SG200x NanoKVM（`riscv64`）和 NanoKVM Pro Desk（`arm64`）。Pro Desk 同时提供 SD 和 eMMC 镜像时，请选择要写入的介质。没有对应镜像时，可以指定匹配的签名镜像，或等待该机型发布预览版。安装器会验证镜像并在写入前要求确认。
-
-指定版本可用 `install --url <签名镜像地址>`。无法开机的设备不能运行此脚本。使用 SD 卡安装时，请保留原卡，将对应机型的 IMG 写到备用卡。写入会清空所选卡，换卡前请断开全部供电。
+无法开机的设备不能运行安装脚本。使用 SD 卡安装时，请保留原卡，将对应机型的 IMG 写到备用卡。写入会清空所选卡，换卡前请断开全部供电。
 
 ## 安装步骤
 
@@ -97,7 +93,7 @@ curl -fsSL https://tmp-file.onekvm.org/nanokvm/preview/onekvm.sh | sh
 ./onekvm-installer inspect
 ./onekvm-installer network --interface eth0
 ./onekvm-installer releases
-./onekvm-installer releases --profile nanokvm --tag v0.1.0
+./onekvm-installer releases --profile nanokvm --tag latest
 ./onekvm-installer verify --image /data/OneKVM.img --profile nanokvm
 ./onekvm-installer solution --image /data/OneKVM.img
 ./onekvm-installer solution --image /data/OneKVM.img --json
@@ -139,23 +135,27 @@ make release    # 构建 Linux riscv64 和 arm64 二进制
 make package    # 生成 dist/v<VERSION>/ 发布文件
 ```
 
-### 发布预览版
+### 发布镜像
 
-使用 OpenSSL 和各架构对应的 P-256 公钥证书打包两个架构的安装器。通过 `PREVIEW_VERSION` 单独指定安装器版本，默认在安装器版本后加 `-preview`。
+在 GitHub 上将签名镜像发布为预发布版本，标签使用 `0.2.0-preview-r2` 等带独立 `preview` 字段的名称，或在标题中写明 **Public Preview**。安装器最多查找最近 100 个版本，按发布时间分别为 `nanokvm`、`pro-sd` 和 `pro-emmc` 选择最新的公开预览版。草稿和无关预发布版本会被跳过。正式版使用 GitHub 标记的最新正式版。`releases` 命令在每个镜像上返回 `channel`，GitHub 镜像还带有 `release_tag`。
 
-```sh
-make package-preview \
-  PREVIEW_CERT_RISCV64=/path/to/nanokvm.cert.pem \
-  PREVIEW_CERT_ARM64=/path/to/nanokvm-pro.cert.pem
-```
-
-将 `dist/preview/` 中的文件发布到 `PREVIEW_URL`，默认为 `https://tmp-file.onekvm.org/nanokvm/preview`。单独维护 `latest.json`，不要把它加入安装器校验清单。更新某个机型时，先将签名镜像上传到同一主机带版本号的 HTTPS 地址。使用线上最新的索引副本，首次发布时可从空目录开始。`IMAGE` 指向本地签名文件，`IMAGE_URL` 是该文件的公开地址，文件名必须一致。
+某个目标没有对应的 GitHub 预览镜像或 GitHub API 不可用时，安装器还会查询[预览索引](https://tmp-file.onekvm.org/nanokvm/preview/latest.json)。更新单个条目时，先取线上最新索引。`IMAGE` 指向本地签名文件，`IMAGE_URL` 是同一主机上带版本号的 HTTPS 地址。两边文件名应一致，上传镜像后原子替换索引。
 
 ```sh
 python3 scripts/preview-index.py latest.json pro-sd "$IMAGE" "$IMAGE_URL"
 ```
 
-原子替换站点上的 `latest.json` 并刷新缓存。索引按 `nanokvm`、`pro-sd` 和 `pro-emmc` 分别记录镜像的 `url`、字节数 `size` 和 `sha256`。未发布的目标可以省略，更新时保留其他目标的条目。签名密钥不变且镜像格式兼容时，无需重编安装器。显式指定 `--image` 或 `--url` 会跳过索引，指定 `--tag` 或 `--catalog` 会使用 GitHub。
+### 打包安装器
+
+使用 OpenSSL 和 P-256 公钥证书。每个架构信任各自配置的预览版发布者，以及 `IMAGE_PUBLISHER_CERTS_PEM` 中的公共发布者。设备已配置的信任文件或显式指定的 `ONEKVM_IMAGE_TRUST` 优先于内置证书。
+
+```sh
+make package \
+  PREVIEW_CERT_RISCV64=/path/to/nanokvm.cert.pem \
+  PREVIEW_CERT_ARM64=/path/to/nanokvm-pro.cert.pem
+```
+
+使用 GitHub Actions 时，将两个公钥证书的 PEM 内容分别写入仓库变量 `PREVIEW_CERT_RISCV64_PEM` 和 `PREVIEW_CERT_ARM64_PEM`。不要向构建环境提供私钥。可选的 `make package-preview` 使用相同的证书路径，额外在 `dist/preview/` 生成相同的二进制文件和镜像站启动脚本。签名密钥不变且镜像格式兼容时，发布新镜像无需重编安装器。
 
 交叉编译 NanoKVM：
 

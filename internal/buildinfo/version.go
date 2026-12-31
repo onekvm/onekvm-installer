@@ -1,7 +1,6 @@
 package buildinfo
 
-// Preview packages override the installer version at link time.
-var Version = "0.1.8"
+const Version = "0.1.9"
 
-// PreviewURL is the channel directory. Regular builds use GitHub releases.
-var PreviewURL string
+// PreviewURL supplies missing preview targets in the official image catalog.
+var PreviewURL = "https://tmp-file.onekvm.org/nanokvm/preview"

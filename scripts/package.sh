@@ -2,16 +2,22 @@
 set -eu
 
 version=${1:?version is required}
+case "$version" in
+    [!0-9]*|*[!0-9A-Za-z.+_-]*) echo "Invalid package version" >&2; exit 1 ;;
+esac
 case "${2:-release}" in
     release)
         binaries=dist
         destination="dist/v${version}"
-        architectures="riscv64 arm64"
         ;;
-    nanokvm-preview)
-        binaries=dist/nanokvm-preview
-        destination="$binaries/installer"
-        architectures=riscv64
+    preview)
+        binaries=dist/preview-bin
+        destination=dist/preview
+        case "${PREVIEW_URL:-}" in
+            *[!a-zA-Z0-9.:/_-]*|*/|*///*) echo 'Invalid preview channel URL' >&2; exit 1 ;;
+            https://?*) ;;
+            *) echo 'Set PREVIEW_URL to an HTTPS channel directory' >&2; exit 1 ;;
+        esac
         ;;
     *) echo "Unknown package profile: $2" >&2; exit 1 ;;
 esac
@@ -32,14 +38,14 @@ while IFS= read -r license; do
     cat "$license" >>"$notices"
 done <"$staging/licenses.list"
 
-for architecture in $architectures; do
+for architecture in riscv64 arm64; do
     name="onekvm-installer-${version}-linux-${architecture}"
     install -m0755 "$binaries/onekvm-installer-linux-${architecture}" "$destination/$name"
 done
 
-if [ "${2:-release}" = nanokvm-preview ]; then
-    image=https://tmp-file.onekvm.org/nanokvm/preview-r1/onekvm-nanokvm-0.2.0-preview-r1.img
-    sed "s|^preview_image=$|preview_image=$image|" onekvm.sh >"$staging/onekvm.sh"
+if [ "${2:-release}" = preview ]; then
+    sed "s|^preview_url=$|preview_url=$PREVIEW_URL|" onekvm.sh >"$staging/onekvm.sh"
+    grep -Fxq "preview_url=$PREVIEW_URL" "$staging/onekvm.sh"
     install -m0755 "$staging/onekvm.sh" "$destination/onekvm.sh"
 else
     install -m0755 onekvm.sh "$destination/onekvm.sh"

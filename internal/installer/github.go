@@ -16,10 +16,11 @@ import (
 )
 
 type ReleaseAsset struct {
-	Name   string `json:"name"`
-	URL    string `json:"browser_download_url"`
-	Size   int64  `json:"size"`
-	Digest string `json:"digest"`
+	Name    string `json:"name"`
+	URL     string `json:"browser_download_url"`
+	Size    int64  `json:"size"`
+	Digest  string `json:"digest"`
+	preview bool
 }
 type Release struct {
 	Tag    string         `json:"tag_name"`
@@ -31,8 +32,14 @@ var DefaultCatalog = Catalog{}
 
 var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
-func LoadCatalog(path string) (Catalog, error) {
+func LoadCatalog(path, tag string) (Catalog, error) {
 	c := Catalog{}
+	if buildinfo.PreviewURL != "" && path == "" && tag == "" {
+		for profile := range DefaultCatalog {
+			c[profile] = buildinfo.PreviewURL
+		}
+		return c, nil
+	}
 	for k, v := range DefaultCatalog {
 		c[k] = v
 	}
@@ -76,6 +83,9 @@ func githubRequest(ctx context.Context, url string) (*http.Request, error) {
 	return r, nil
 }
 func FetchRelease(ctx context.Context, repository, tag string) (Release, error) {
+	if IsPreview(repository) {
+		return fetchPreview(ctx)
+	}
 	var rel Release
 	if !repoPattern.MatchString(repository) {
 		return rel, fmt.Errorf("invalid GitHub repository")
@@ -121,7 +131,11 @@ func ImageAssets(rel Release, profile string) []ReleaseAsset {
 
 func OpenReleaseStream(ctx context.Context, a ReleaseAsset) (io.ReadCloser, error) {
 	u, err := url.Parse(a.URL)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" {
+	if a.preview {
+		if err != nil || !previewOrigin(u) {
+			return nil, fmt.Errorf("preview download must start at the preview host")
+		}
+	} else if err != nil || u.Scheme != "https" || u.Host != "github.com" {
 		return nil, fmt.Errorf("release download must start at https://github.com")
 	}
 	req, err := githubRequest(ctx, a.URL)

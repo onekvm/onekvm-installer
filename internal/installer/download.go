@@ -170,7 +170,7 @@ func (image *DownloadedImage) receive(ctx context.Context, d Device, input io.Re
 		return fmt.Errorf("incomplete or oversized image transfer")
 	}
 	if digest != "" && digest != "sha256:"+hex.EncodeToString(h.Sum(nil)) {
-		return fmt.Errorf("GitHub asset SHA-256 mismatch")
+		return fmt.Errorf("image asset SHA-256 mismatch")
 	}
 	image.Image = info
 	return ctx.Err()

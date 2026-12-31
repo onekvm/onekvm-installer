@@ -8,6 +8,8 @@
   "help.finish": "enter/esc exit",
   "source.title": "Choose an image source",
   "source.github": "GitHub Release",
+  "source.preview": "Public Preview",
+  "op.preview": "Finding the latest preview for this device",
   "source.github.desc": "Download the matching image for this device",
   "source.local": "Local image file",
   "source.local.desc": "Use a OneKVM .img file",

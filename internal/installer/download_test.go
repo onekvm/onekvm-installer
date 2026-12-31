@@ -112,7 +112,7 @@ func TestDownloadImageRejectsInvalidAssetsAndCleansUp(t *testing.T) {
 		edit func(*ReleaseAsset, *Device)
 		want string
 	}{
-		{"digest", func(a *ReleaseAsset, _ *Device) { a.Digest = "sha256:" + strings.Repeat("0", 64) }, "GitHub asset SHA-256 mismatch"},
+		{"digest", func(a *ReleaseAsset, _ *Device) { a.Digest = "sha256:" + strings.Repeat("0", 64) }, "image asset SHA-256 mismatch"},
 		{"wrong-profile", func(_ *ReleaseAsset, d *Device) { d.Profile = "pro-emmc" }, "wrong image type"},
 		{"truncated", func(a *ReleaseAsset, _ *Device) { a.Size++ }, "incomplete or oversized"},
 	} {

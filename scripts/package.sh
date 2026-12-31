@@ -2,7 +2,19 @@
 set -eu
 
 version=${1:?version is required}
-destination="dist/v${version}"
+case "${2:-release}" in
+    release)
+        binaries=dist
+        destination="dist/v${version}"
+        architectures="riscv64 arm64"
+        ;;
+    nanokvm-preview)
+        binaries=dist/nanokvm-preview
+        destination="$binaries/installer"
+        architectures=riscv64
+        ;;
+    *) echo "Unknown package profile: $2" >&2; exit 1 ;;
+esac
 mkdir -p "$destination"
 rm -f "$destination"/onekvm-installer-*-linux-* \
     "$destination"/onekvm.sh "$destination"/THIRD_PARTY_NOTICES.txt \
@@ -20,12 +32,18 @@ while IFS= read -r license; do
     cat "$license" >>"$notices"
 done <"$staging/licenses.list"
 
-for architecture in riscv64 arm64; do
+for architecture in $architectures; do
     name="onekvm-installer-${version}-linux-${architecture}"
-    install -m0755 "dist/onekvm-installer-linux-${architecture}" "$destination/$name"
+    install -m0755 "$binaries/onekvm-installer-linux-${architecture}" "$destination/$name"
 done
 
-install -m0755 onekvm.sh "$destination/onekvm.sh"
+if [ "${2:-release}" = nanokvm-preview ]; then
+    image=https://tmp-file.onekvm.org/nanokvm/preview-r1/onekvm-nanokvm-0.2.0-preview-r1.img
+    sed "s|^preview_image=$|preview_image=$image|" onekvm.sh >"$staging/onekvm.sh"
+    install -m0755 "$staging/onekvm.sh" "$destination/onekvm.sh"
+else
+    install -m0755 onekvm.sh "$destination/onekvm.sh"
+fi
 install -m0644 "$notices" "$destination/THIRD_PARTY_NOTICES.txt"
 (cd "$destination" && sha256sum ./onekvm.sh ./onekvm-installer-*-linux-* ./THIRD_PARTY_NOTICES.txt >SHA256SUMS)
 printf 'Packages: %s\n' "$destination"

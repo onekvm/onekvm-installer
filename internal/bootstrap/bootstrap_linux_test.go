@@ -95,6 +95,11 @@ func (f *fixture) Run(t *testing.T, shell []string, args ...string) (string, int
 	if err != nil {
 		t.Fatal(err)
 	}
+	return f.runScript(t, script, shell, args...)
+}
+
+func (f *fixture) runScript(t *testing.T, script []byte, shell []string, args ...string) (string, int) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shell[0], append(append(shell[1:], "-s", "--"), args...)...)
@@ -113,6 +118,62 @@ func (f *fixture) Run(t *testing.T, shell []string, args ...string) (string, int
 		t.Fatalf("temporary files were not cleaned up: %v, %v\n%s", entries, err, out)
 	}
 	return string(out), status
+}
+
+func TestNanoKVMPreviewPackage(t *testing.T) {
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, name := range []string{"onekvm.sh", "vendor"} {
+		if err := os.Symlink(filepath.Join(repo, name), filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dist := filepath.Join(root, "dist", "nanokvm-preview")
+	if err := os.MkdirAll(dist, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dist, "onekvm-installer-linux-riscv64"), []byte(fixtureBinary), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", filepath.Join(repo, "scripts/package.sh"), "0.1.9-preview-r1", "nanokvm-preview")
+	cmd.Dir = root
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("package: %v\n%s", err, output)
+	}
+	script, err := os.ReadFile(filepath.Join(dist, "installer", "onekvm.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t, "riscv64")
+	manifest, err := os.ReadFile(filepath.Join(dist, "installer", "SHA256SUMS"))
+	if err != nil || bytes.Contains(manifest, []byte("linux-arm64")) {
+		t.Fatalf("unexpected preview manifest: %v\n%s", err, manifest)
+	}
+	const asset = "onekvm-installer-0.1.9-preview-r1-linux-riscv64"
+	binary, err := os.ReadFile(filepath.Join(dist, "installer", asset))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.manifest = string(manifest)
+	f.files = map[string][]byte{"/" + asset: binary}
+	f.mu.Unlock()
+	const image = "https://tmp-file.onekvm.org/nanokvm/preview-r1/onekvm-nanokvm-0.2.0-preview-r1.img"
+	out, status := f.runScript(t, script, []string{"sh"})
+	if status != 0 || !strings.Contains(out, "arg=<install>\narg=<--url>\narg=<"+image+">") {
+		t.Fatalf("preview defaults: status %d: %s", status, out)
+	}
+	out, status = f.runScript(t, script, []string{"sh"}, "verify", "--image", "/data/my image.img")
+	if status != 0 || !strings.Contains(out, "arg=<verify>\narg=<--image>\narg=</data/my image.img>") || strings.Contains(out, "arg=<install>") {
+		t.Fatalf("explicit arguments: status %d: %s", status, out)
+	}
+	arm := newFixture(t, "aarch64")
+	if out, status = arm.runScript(t, script, []string{"sh"}); status == 0 || !strings.Contains(out, "requires riscv64") {
+		t.Fatalf("unexpected architecture handling: status %d: %s", status, out)
+	}
 }
 
 func TestBootstrapArchitectures(t *testing.T) {

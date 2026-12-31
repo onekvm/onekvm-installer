@@ -46,6 +46,22 @@ curl -fsSL onekvm.sh \
 The device needs Linux and these commands: `curl`, `uname`, `mktemp`, `awk`,
 `sha256sum`, `tar`, `chmod`, and `rm`.
 
+### NanoKVM Public Preview r1
+
+On a running SG200x NanoKVM (`riscv64`), back up your data and run the
+following command over SSH. The preview installer verifies the signed
+`0.2.0-preview-r1` image and asks you to confirm the target and data retention
+before writing. Installer v0.1.8 cannot read this signed image format.
+
+```sh
+curl -fsSL https://tmp-file.onekvm.org/nanokvm/preview-r1/installer/onekvm.sh | sh
+```
+
+If the device cannot boot, keep the original card and write the IMG from the
+[preview ZIP](https://tmp-file.onekvm.org/nanokvm/preview-r1/onekvm-nanokvm-0.2.0-preview-r1.zip)
+to a spare microSD card. Writing erases the selected card. Disconnect all
+power sources before swapping cards.
+
 ## Installer steps
 
 1. Choose a language.
@@ -175,6 +191,17 @@ make check      # Run formatting, shell checks, tests, and vet
 make release    # Build Linux riscv64 and arm64 binaries
 make package    # Create dist/v<VERSION>/ release assets
 ```
+
+To package the RISC-V preview with OpenSSL, supply the public P-256 certificate
+used to verify the NanoKVM preview image.
+
+```sh
+make package-nanokvm-preview PREVIEW_CERT=/path/to/preview-publisher.cert.pem
+```
+
+Publish the contents of `dist/nanokvm-preview/installer/` under
+`/nanokvm/preview-r1/installer/`. Running the packaged script without arguments
+selects the preview image. Explicit arguments are forwarded unchanged.
 
 Cross-build for NanoKVM:
 

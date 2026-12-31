@@ -270,9 +270,6 @@ func (m *model) startInstallationWizard() tea.Cmd {
 			m.goPage(localPage)
 		} else {
 			m.goPage(sourcePage)
-			if installer.IsPreview(m.opts.Catalog[m.opts.Device.Profile]) {
-				return m.selectItem()
-			}
 		}
 	}
 	return textinput.Blink
@@ -393,8 +390,8 @@ func (m *model) rebuildMenu(selected int) {
 		add("zh", "language.zh", "language.zh.desc")
 		add("zh-TW", "language.zh-TW", "language.zh-TW.desc")
 	case sourcePage:
-		if installer.IsPreview(m.opts.Catalog[m.opts.Device.Profile]) {
-			add("preview", "source.preview", "source.github.desc")
+		if installer.DiscoverChannels(m.opts.Catalog[m.opts.Device.Profile], m.opts.Tag) {
+			add("github", "source.github", "source.channels")
 		} else {
 			add("github", "source.github", "source.github.desc")
 		}
@@ -431,7 +428,15 @@ func (m *model) rebuildMenu(selected int) {
 		add("recheck", "solutions.recheck", "solutions.recheck.desc")
 	case assetsPage:
 		for i, a := range m.assets {
-			items = append(items, menuItem{fmt.Sprint(i), clean(a.Name), t("assets.desc", float64(a.Size)/installer.MiB)})
+			name := clean(a.Name)
+			if a.Channel == installer.ChannelPreview || a.Channel == installer.ChannelStable {
+				name = t("source."+a.Channel) + " · " + name
+			}
+			desc := t("assets.desc", float64(a.Size)/installer.MiB)
+			if a.ReleaseTag != "" {
+				desc = clean(a.ReleaseTag) + " · " + desc
+			}
+			items = append(items, menuItem{fmt.Sprint(i), name, desc})
 		}
 	case reinstallModePage:
 		if m.opts.Command != "prepare" && installer.SupportsUpgrade(m.opts.Device) {
@@ -756,8 +761,8 @@ func (m *model) selectItem() tea.Cmd {
 			m.error("error.repository", opts.Device.Profile)
 			return nil
 		}
-		return m.begin(item.id, "op."+item.id, func(ctx context.Context, _ installer.Reporter) (any, error) {
-			return deps.fetch(ctx, repo, opts.Tag) // Empty tag resolves to latest, without another prompt.
+		return m.begin("github", "op.github", func(ctx context.Context, _ installer.Reporter) (any, error) {
+			return deps.fetch(ctx, repo, opts.Tag)
 		})
 	case assetsPage:
 		a := m.assets[m.menu.Index()]
@@ -1077,7 +1082,7 @@ func (m *model) finishJob(r jobResult) tea.Cmd {
 			m.checks, _ = r.data.(installer.CheckResult)
 			m.checkErr = r.err
 			m.goPage(issuesPage)
-		case "github", "preview":
+		case "github":
 			m.goPage(sourcePage)
 			m.error("error.details", clean(r.err.Error()))
 		case "download":
@@ -1144,7 +1149,7 @@ func (m *model) finishJob(r jobResult) tea.Cmd {
 			} else {
 				return m.afterChecks()
 			}
-		case "github", "preview":
+		case "github":
 			m.release = r.data.(installer.Release)
 			m.assets = installer.CandidateImages(m.release, m.opts.Device.Profile)
 			if len(m.assets) == 0 {

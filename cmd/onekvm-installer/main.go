@@ -236,9 +236,13 @@ func execute(ctx context.Context, args []string) error {
 	if name != "inspect" && name != "releases" && name != "prepare" && name != "install" && name != "arm" && name != "upgrade" {
 		return fmt.Errorf("unknown command %q", name)
 	}
-	catalog, err := installer.LoadCatalog(*catalogPath, *tag)
+	catalog, err := installer.LoadCatalog(*catalogPath)
 	if err != nil {
 		return err
+	}
+	// An explicit catalog is authoritative, even if it names a default repo.
+	if *catalogPath != "" && *tag == "" {
+		*tag = "latest"
 	}
 	var d installer.Device
 	if name != "releases" || *profile == "" {

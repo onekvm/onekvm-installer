@@ -33,7 +33,7 @@ jobs:
           fi
           printf 'directory=dist/v%s\n' "$version" >> "$GITHUB_OUTPUT"
       - run: make check
-      - name: Check public preview packaging
+      - name: Check unified installer packaging
         run: |
           for arch in riscv64 arm64; do
             openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
@@ -41,8 +41,10 @@ jobs:
           done
           make package-preview PREVIEW_CERT_RISCV64="$RUNNER_TEMP/riscv64.pem" PREVIEW_CERT_ARM64="$RUNNER_TEMP/arm64.pem"
           (cd dist/preview && sha256sum -c SHA256SUMS)
-          test -x dist/preview/onekvm-installer-*-linux-riscv64
-          test -x dist/preview/onekvm-installer-*-linux-arm64
+          for arch in riscv64 arm64; do
+            cmp "${{ steps.version.outputs.directory }}"/onekvm-installer-*-linux-"$arch" dist/preview/onekvm-installer-*-linux-"$arch"
+          done
+          make clean
       - name: Check bootstrap with BusyBox
         run: |
           if ! command -v busybox >/dev/null 2>&1; then
@@ -51,15 +53,25 @@ jobs:
           fi
           busybox sh -n onekvm.sh
           GOWORK=off GOFLAGS=-mod=vendor go test -count=1 -run TestBootstrapBusyBox ./internal/bootstrap
-      - run: make package
+      - name: Package the installer with the configured public certificates
         env:
           IMAGE_PUBLISHER_CERTS_PEM: ${{ vars.IMAGE_PUBLISHER_CERTS_PEM }}
-      - name: Require a provisioned image publisher for releases
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          IMAGE_PUBLISHER_CERTS_PEM: ${{ vars.IMAGE_PUBLISHER_CERTS_PEM }}
+          RISCV64_PEM: ${{ vars.PREVIEW_CERT_RISCV64_PEM }}
+          ARM64_PEM: ${{ vars.PREVIEW_CERT_ARM64_PEM }}
         run: |
-          printf '%s\n' "$IMAGE_PUBLISHER_CERTS_PEM" | openssl x509 -noout -text | grep 'ASN1 OID: prime256v1'
+          if [[ -n "$IMAGE_PUBLISHER_CERTS_PEM" ]]; then
+            printf '%s\n' "$IMAGE_PUBLISHER_CERTS_PEM" | openssl x509 -noout -text | grep 'ASN1 OID: prime256v1'
+          fi
+          if [[ -n "$RISCV64_PEM$ARM64_PEM" ]]; then
+            export PREVIEW_CERT_RISCV64="$RUNNER_TEMP/preview-riscv64.pem"
+            export PREVIEW_CERT_ARM64="$RUNNER_TEMP/preview-arm64.pem"
+            printf '%s\n' "${RISCV64_PEM:?missing PREVIEW_CERT_RISCV64_PEM}" > "$PREVIEW_CERT_RISCV64"
+            printf '%s\n' "${ARM64_PEM:?missing PREVIEW_CERT_ARM64_PEM}" > "$PREVIEW_CERT_ARM64"
+          elif [[ "$GITHUB_REF" == refs/tags/* && -z "$IMAGE_PUBLISHER_CERTS_PEM" ]]; then
+            echo "Configure trusted image publishers before releasing the installer" >&2
+            exit 1
+          fi
+          make package
       - name: Verify packages
         env:
           RELEASE_DIR: ${{ steps.version.outputs.directory }}

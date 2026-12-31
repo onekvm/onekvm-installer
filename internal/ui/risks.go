@@ -177,8 +177,8 @@ func (m *model) riskContent() string {
 	if r.id == "dns" && len(m.risks.dns) > 0 {
 		blocks = append(blocks, t("risk.current_dns", strings.Join(m.risks.dns, ", ")))
 	}
-	if repo := m.opts.Catalog[m.opts.Device.Profile]; r.id == "download" && installer.IsPreview(repo) {
-		blocks = append(blocks, t("source.preview")+" · "+clean(repo))
+	if r.id == "download" && buildinfo.PreviewURL != "" && installer.DiscoverChannels(m.opts.Catalog[m.opts.Device.Profile], m.opts.Tag) {
+		blocks = append(blocks, t("source.preview")+" · "+clean(buildinfo.PreviewURL))
 	}
 	if r.id == "download" && m.opts.URL != "" {
 		// Signed query strings and embedded credentials must not enter the UI.

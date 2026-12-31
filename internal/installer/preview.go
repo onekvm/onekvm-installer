@@ -15,22 +15,20 @@ import (
 	"github.com/onekvm/onekvm-installer/internal/buildinfo"
 )
 
-// The preview directory is set at build time, never by a release response.
-func IsPreview(repository string) bool {
-	return buildinfo.PreviewURL != "" && repository == buildinfo.PreviewURL
-}
-
 type previewImage struct {
 	URL    string `json:"url"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
 }
 
-func fetchPreview(ctx context.Context) (Release, error) {
+func fetchPreview(ctx context.Context, missing map[string]bool) (Release, error) {
 	var rel Release
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, buildinfo.PreviewURL+"/latest.json", nil)
 	if err != nil {
 		return rel, err
+	}
+	if !previewOrigin(req.URL) || req.URL.RawQuery != "" || req.URL.Fragment != "" {
+		return rel, fmt.Errorf("invalid public preview index URL")
 	}
 	req.Header.Set("User-Agent", "onekvm-installer/"+buildinfo.Version)
 	req.Header.Set("Cache-Control", "no-cache")
@@ -59,7 +57,7 @@ func fetchPreview(ctx context.Context) (Release, error) {
 	rel.Tag = "Public Preview"
 	for _, machine := range Machines() {
 		entry, ok := index[machine.Profile()]
-		if !ok {
+		if !ok || !missing[machine.Profile()] {
 			continue
 		}
 		u, err := url.Parse(entry.URL)
@@ -72,7 +70,8 @@ func fetchPreview(ctx context.Context) (Release, error) {
 			return Release{}, fmt.Errorf("public preview image does not match %s", machine.Profile())
 		}
 		rel.Assets = append(rel.Assets, ReleaseAsset{
-			Name: name, URL: entry.URL, Size: entry.Size, Digest: "sha256:" + strings.ToLower(entry.SHA256), preview: true,
+			Name: name, URL: entry.URL, Size: entry.Size, Digest: "sha256:" + strings.ToLower(entry.SHA256),
+			Channel: ChannelPreview, fromIndex: true,
 		})
 	}
 	return rel, nil

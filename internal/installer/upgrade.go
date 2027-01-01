@@ -110,6 +110,15 @@ func ProbeABSlots(root string, d Device) (SlotState, error) {
 	}
 	state.TargetSectors = sectors
 
+	// A mapped slot can be busy without its physical path appearing in
+	// /proc/mounts. Reject it before changing the boot environment.
+	holders, err := os.ReadDir(filepath.Join(root, "sys/class/block", targetPart, "holders"))
+	if err != nil && !os.IsNotExist(err) {
+		return SlotState{}, fmt.Errorf("check inactive slot holders: %w", err)
+	}
+	if len(holders) != 0 {
+		return SlotState{}, fmt.Errorf("inactive slot %s is in use by %s", state.TargetDevice, holders[0].Name())
+	}
 	mounts, err := Mounts(root)
 	if err != nil {
 		return SlotState{}, err

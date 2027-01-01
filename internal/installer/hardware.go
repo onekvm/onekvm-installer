@@ -228,6 +228,21 @@ func RootDisk(root string) string { return ParentDisk(RootDevice(root)) }
 // A OneKVM verity mapping stores data, the tree and FEC on a single partition.
 // An unknown or ambiguous mapping cannot identify the inactive slot safely.
 func verityRootDevice(root, device string) string {
+	if device == "/dev/mapper/onekvm-root" {
+		// Some mount tools keep the mapper alias in /proc/mounts. Resolve
+		// it in the probed system, never against the installer's own /dev.
+		target, err := os.Readlink(filepath.Join(root, device))
+		if err != nil {
+			return ""
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join("/dev/mapper", target)
+		}
+		device = target
+	}
+	if !strings.HasPrefix(device, "/dev/dm-") || filepath.Dir(device) != "/dev" {
+		return ""
+	}
 	sys := filepath.Join(root, "sys/class/block", filepath.Base(device))
 	slaves, err := os.ReadDir(filepath.Join(sys, "slaves"))
 	if err != nil || len(slaves) != 1 || ReadTrim(filepath.Join(sys, "dm/name")) != "onekvm-root" {
@@ -242,37 +257,45 @@ func verityRootDevice(root, device string) string {
 
 func RootDevice(root string) string {
 	value := CmdlineValue(ReadTrim(filepath.Join(root, "proc/cmdline")), "root")
-	if disk := ParentDisk(value); disk != "" {
-		return value
-	}
+	direct := ParentDisk(value) != ""
 	key, want, ok := strings.Cut(value, "=")
-	if !ok || (key != "PARTUUID" && key != "PARTLABEL") {
+	if !direct && (!ok || (key != "PARTUUID" && key != "PARTLABEL")) {
 		return ""
 	}
+	// SG200x passes the physical partition even when initramfs mounts a
+	// verity device. Never fall back to that argument for an unknown map.
 	// Firstboot can add partitions with BLKPG before rebooting. Those sysfs
 	// uevents have no PARTUUID metadata; the mounted root remains authoritative.
 	if mounts, err := Mounts(root); err == nil {
+		var mounted string
 		for _, mount := range mounts {
-			if mount.Path != "/" {
+			switch mount.Path {
+			case "/":
+				if mount.Type == "overlay" || mount.Type == "rootfs" || mount.Device == "/dev/root" {
+					continue
+				}
+			case "/mnt/.rofs", "/rofs":
+				if mount.Type != "squashfs" && mount.Type != "erofs" {
+					continue
+				}
+			default:
 				continue
 			}
-			if ParentDisk(mount.Device) != "" {
-				return mount.Device
+			part := mount.Device
+			if ParentDisk(part) == "" {
+				part = verityRootDevice(root, part)
 			}
-			if mount.Type == "overlay" {
-				for _, lower := range mounts {
-					if (lower.Path != "/mnt/.rofs" && lower.Path != "/rofs") || (lower.Type != "squashfs" && lower.Type != "erofs") {
-						continue
-					}
-					if ParentDisk(lower.Device) != "" {
-						return lower.Device
-					}
-					if strings.HasPrefix(lower.Device, "/dev/dm-") {
-						return verityRootDevice(root, lower.Device)
-					}
-				}
+			if part == "" || (direct && part != value) || (mounted != "" && part != mounted) {
+				return ""
 			}
+			mounted = part
 		}
+		if mounted != "" {
+			return mounted
+		}
+	}
+	if direct {
+		return value
 	}
 	if key == "PARTLABEL" {
 		key = "PARTNAME"

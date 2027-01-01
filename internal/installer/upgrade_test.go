@@ -69,6 +69,49 @@ func TestProbeABSlotsSupports010And020Layouts(t *testing.T) {
 	}
 }
 
+func TestProbeABSlotsChecksPhysicalRootAgainstMountedMapping(t *testing.T) {
+	for _, tc := range []struct {
+		name, device, dmName, slave string
+		allow                       bool
+	}{
+		{"plain", "/dev/mmcblk0p3", "", "", true},
+		{"mapped", "/dev/dm-0", "onekvm-root", "mmcblk0p3", true},
+		{"alias", "/dev/mapper/onekvm-root", "onekvm-root", "mmcblk0p3", true},
+		{"wrong-slot", "/dev/dm-0", "onekvm-root", "mmcblk0p2", false},
+		{"wrong-name", "/dev/dm-0", "unrelated", "mmcblk0p3", false},
+		{"unknown-alias", "/dev/mapper/other", "onekvm-root", "mmcblk0p3", false},
+		{"wrong-plain", "/dev/mmcblk0p2", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			put(t, root, "proc/cmdline", "root=/dev/mmcblk0p3 rauc.slot=B")
+			put(t, root, "proc/mounts", "overlay / overlay rw 0 0\n"+tc.device+" /mnt/.rofs squashfs ro 0 0\n")
+			put(t, root, "sys/class/block/mmcblk0p2/size", "262144")
+			if tc.dmName != "" {
+				put(t, root, "sys/class/block/dm-0/dm/name", tc.dmName)
+				put(t, root, "sys/class/block/dm-0/slaves/"+tc.slave+"/dev", "179:3")
+				if err := os.MkdirAll(filepath.Join(root, "dev/mapper"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("../dm-0", filepath.Join(root, "dev/mapper/onekvm-root")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d := Device{Profile: "nanokvm", Reinstall: true, Disk: "/dev/mmcblk0"}
+			slots, err := ProbeABSlots(root, d)
+			if (err == nil) != tc.allow || (tc.allow && slots.TargetSlot != "A") {
+				t.Fatalf("unexpected slot selection: %+v %v", slots, err)
+			}
+			if tc.allow {
+				put(t, root, "sys/class/block/mmcblk0p2/holders/dm-1/dev", "253:1")
+				if _, err := ProbeABSlots(root, d); err == nil {
+					t.Fatal("accepted inactive slot held by a mapper")
+				}
+			}
+		})
+	}
+}
+
 func TestWriteRootSlotVerifiesReadback(t *testing.T) {
 	imgPath := signedFixture(t)
 	info, err := Verify(imgPath, "nanokvm", 512*MiB, nil)

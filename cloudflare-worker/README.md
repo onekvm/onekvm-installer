@@ -68,5 +68,5 @@ write a release `onekvm.sh` as a JavaScript string export, then run Wrangler
 from this directory:
 
 ```sh
-npx wrangler dev
+pnpm dlx wrangler dev
 ```
